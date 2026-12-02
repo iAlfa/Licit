@@ -167,6 +167,23 @@ def compute_metrics(
     )
 
 
+def _sanitize_spreadsheet_cell(value: object) -> object:
+    """Neutralize OWASP spreadsheet formula injection in untrusted string cells."""
+    if isinstance(value, (bool, int, float)) or value is None:
+        return value
+    text = str(value).replace("\r\n", "\n").replace("\r", "\n")
+    if not text:
+        return text
+    stripped = text.lstrip(" \t\n")
+    if text[0] == "\t" or (stripped and stripped[0] in ("=", "+", "-", "@")):
+        return f"'{text}"
+    return text
+
+
+def _safe_row_dict(row: Dict[str, object]) -> Dict[str, object]:
+    return {k: _sanitize_spreadsheet_cell(v) for k, v in row.items()}
+
+
 def write_exceptions_csv(exceptions: Sequence[ExceptionRecord], out_path: Path) -> None:
     """Write every quarantined dirty/non-actionable record to outputs/exceptions_log.csv."""
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -188,7 +205,7 @@ def write_exceptions_csv(exceptions: Sequence[ExceptionRecord], out_path: Path) 
         writer = csv.DictWriter(fh, fieldnames=fieldnames)
         writer.writeheader()
         for exc in exceptions:
-            writer.writerow(asdict(exc))
+            writer.writerow(_safe_row_dict(asdict(exc)))
 
 
 def write_qualified_csv(qualified_bids: Sequence[QualifiedBid], out_path: Path) -> None:
@@ -227,7 +244,7 @@ def write_qualified_csv(qualified_bids: Sequence[QualifiedBid], out_path: Path) 
         writer = csv.DictWriter(fh, fieldnames=fieldnames)
         writer.writeheader()
         for bid in qualified_bids:
-            writer.writerow(asdict(bid))
+            writer.writerow(_safe_row_dict(asdict(bid)))
 
 
 def write_metrics_json(metrics: PipelineMetrics, out_path: Path) -> None:
@@ -567,7 +584,7 @@ def write_pipeline_workbook(
             bid.recommended_action,
         ]
         for col_i, val in enumerate(vals, start=1):
-            c = ws_q.cell(row=r_i, column=col_i, value=val)
+            c = ws_q.cell(row=r_i, column=col_i, value=_sanitize_spreadsheet_cell(val))
             c.border = cell_border
             if col_i == 2:
                 c.fill = sla_fills.get(bid.sla_tier, row_fill)
@@ -644,7 +661,7 @@ def write_pipeline_workbook(
             exc.bid_notice_status,
         ]
         for col_i, val in enumerate(vals, start=1):
-            c = ws_e.cell(row=r_i, column=col_i, value=val)
+            c = ws_e.cell(row=r_i, column=col_i, value=_sanitize_spreadsheet_cell(val))
             c.border = cell_border
             if col_i == 5:
                 c.fill = exc_badge_fill

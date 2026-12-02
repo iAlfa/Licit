@@ -115,7 +115,7 @@ export function ExceptionsView({
                         ? 'var(--ink-primary)'
                         : idx === 0
                           ? 'var(--sla-critical)'
-                          : '#a3a3a3',
+                          : 'var(--bar-muted)',
                     }}
                   />
                 </div>

@@ -15,6 +15,12 @@ import {
   PRIORITY_REGIONS,
   formatPhp,
 } from './presets';
+import {
+  escapeIcsText,
+  parseWorkspaceBackupJson,
+  sanitizeIcsSingleLine,
+  sanitizeSpreadsheetRow,
+} from './security';
 
 export const WORKSPACE_STORAGE_KEY = 'philgeps_triage_workspace_v1';
 
@@ -72,17 +78,14 @@ export function checklistProgress(checklist: DealChecklist): { done: number; tot
 export function loadWorkspaceStore(): WorkspaceStore {
   try {
     const raw = localStorage.getItem(WORKSPACE_STORAGE_KEY);
-    if (!raw) return { version: 1, theme: 'system', deals: {} };
-    const parsed = JSON.parse(raw) as Partial<WorkspaceStore>;
-    return {
-      version: 1,
-      theme: parsed.theme === 'light' || parsed.theme === 'dark' || parsed.theme === 'system'
-        ? parsed.theme
-        : 'system',
-      deals: parsed.deals && typeof parsed.deals === 'object' ? parsed.deals : {},
-    };
+    if (!raw) return { version: 1, theme: 'system', sidebarCollapsed: false, deals: {} };
+    const parsed = parseWorkspaceBackupJson(raw);
+    if (!parsed.ok) {
+      return { version: 1, theme: 'system', sidebarCollapsed: false, deals: {} };
+    }
+    return parsed.store;
   } catch {
-    return { version: 1, theme: 'system', deals: {} };
+    return { version: 1, theme: 'system', sidebarCollapsed: false, deals: {} };
   }
 }
 
@@ -128,8 +131,8 @@ export function downloadBidCalendarInvite(bid: QualifiedBid): void {
     return `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}T${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}00Z`;
   };
 
-  const escapeIcs = (s: string) =>
-    s.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n');
+  const safeRef = sanitizeIcsSingleLine(bid.bid_reference_no, 48).replace(/[^A-Za-z0-9\-_]/g, '');
+  const safeSys = sanitizeIcsSingleLine(bid.source_system, 32).replace(/[^A-Za-z0-9\-_]/g, '');
 
   const desc = [
     `PhilGEPS Ref #: ${bid.bid_reference_no} (${bid.source_system})`,
@@ -147,23 +150,23 @@ export function downloadBidCalendarInvite(bid: QualifiedBid): void {
     'PRODID:-//PhilGEPS B2B Bid Triage//EN',
     'CALSCALE:GREGORIAN',
     'BEGIN:VEVENT',
-    `UID:philgeps-${bid.source_system.replace(/\s+/g, '')}-${bid.bid_reference_no}@triage`,
+    `UID:philgeps-${safeSys}-${safeRef}@triage`,
     `DTSTAMP:${fmtUtc(Date.now())}`,
     `DTSTART:${fmtUtc(startMs)}`,
     `DTEND:${fmtUtc(endMs)}`,
-    `SUMMARY:${escapeIcs(`[BID PREP 48H] Ref #${bid.bid_reference_no} — ${bid.procuring_entity}`)}`,
-    `LOCATION:${escapeIcs(bid.area_of_delivery || bid.region)}`,
-    `DESCRIPTION:${escapeIcs(desc)}`,
+    `SUMMARY:${escapeIcsText(`[BID PREP 48H] Ref #${bid.bid_reference_no} — ${bid.procuring_entity}`)}`,
+    `LOCATION:${escapeIcsText(bid.area_of_delivery || bid.region)}`,
+    `DESCRIPTION:${escapeIcsText(desc)}`,
     'BEGIN:VALARM',
     'TRIGGER:-PT24H',
     'ACTION:DISPLAY',
-    `DESCRIPTION:Bid Submission Due Soon — Ref #${bid.bid_reference_no}`,
+    `DESCRIPTION:${escapeIcsText(`Bid Submission Due Soon — Ref #${bid.bid_reference_no}`)}`,
     'END:VALARM',
     'END:VEVENT',
     'END:VCALENDAR',
   ].join('\r\n');
 
-  downloadBlob(ics, 'text/calendar;charset=utf-8', `philgeps_${bid.bid_reference_no}_reminder.ics`);
+  downloadBlob(ics, 'text/calendar;charset=utf-8', `philgeps_${safeRef || 'bid'}_reminder.ics`);
 }
 
 export function formatSalesBrief(bid: QualifiedBid, deal?: DealWorkflowState): string {
@@ -238,7 +241,8 @@ export function exportCrmReadyCsv(
       matched_keywords: b.matched_keywords,
     };
   });
-  const csv = Papa.unparse(rows);
+  const safeRows = rows.map((row) => sanitizeSpreadsheetRow(row));
+  const csv = Papa.unparse(safeRows);
   downloadBlob(csv, 'text/csv;charset=utf-8;', filename);
 }
 

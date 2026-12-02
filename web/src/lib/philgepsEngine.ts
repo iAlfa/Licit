@@ -17,6 +17,7 @@ import {
   PRIORITY_REGIONS,
   VERTICAL_PRESETS,
 } from './presets';
+import { sanitizeSpreadsheetRow } from './security';
 
 const NULL_SENTINELS = new Set(['', 'null', 'none', 'n/a', 'na', '-', '--']);
 const CANCELLED_OR_FAILED = new Set(['cancelled', 'canceled', 'failed']);
@@ -903,7 +904,8 @@ export async function runBrowserTriage(
 
 export function triggerCsvDownload<T extends object>(rows: T[], filename: string): void {
   if (!rows.length) return;
-  const csv = Papa.unparse(rows);
+  const safeRows = rows.map((row) => sanitizeSpreadsheetRow(row as Record<string, unknown>));
+  const csv = Papa.unparse(safeRows);
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');

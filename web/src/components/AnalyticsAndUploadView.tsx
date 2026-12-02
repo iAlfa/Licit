@@ -3,6 +3,7 @@ import { ArrowRight, FileSpreadsheet, Play, RotateCcw, Upload } from 'lucide-rea
 import type { PipelineMetrics, TriageBundle } from '../types';
 import { VERTICAL_PRESETS } from '../lib/presets';
 import { runBrowserTriage } from '../lib/philgepsEngine';
+import { validateCsvUploadFiles } from '../lib/security';
 import { KpiStrip } from './KpiStrip';
 import type { SlaFilter } from './PipelineView';
 
@@ -280,13 +281,13 @@ export function UploadView({ isCustomUpload, onBundleProduced, onResetDemo }: Up
 
   const handleFilesAdded = (fileList: FileList | null) => {
     if (!fileList) return;
-    const csvs = Array.from(fileList).filter((f) => f.name.toLowerCase().endsWith('.csv'));
-    if (!csvs.length) {
-      setErrorMsg('Select .csv exports from PhilGEPS 1.5 or mPhilGEPS');
+    const res = validateCsvUploadFiles(Array.from(fileList));
+    if (!res.ok) {
+      setErrorMsg(res.error);
       return;
     }
     setErrorMsg(null);
-    setSelectedFiles(csvs);
+    setSelectedFiles(res.csvFiles);
   };
 
   const handleRunTriage = async () => {

@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
-  ArrowLeft,
   BarChart3,
   Check,
   ChevronUp,
@@ -13,9 +12,12 @@ import {
   Monitor,
   Moon,
   MoreHorizontal,
+  PanelLeftClose,
+  PanelLeftOpen,
   Search,
   Sun,
   Upload,
+  X,
 } from 'lucide-react';
 import type {
   DealWorkflowState,
@@ -27,6 +29,10 @@ import type {
 } from './types';
 import { VERTICAL_PRESETS } from './lib/presets';
 import { reTriageBundle, triggerCsvDownload } from './lib/philgepsEngine';
+import {
+  MAX_BACKUP_JSON_BYTES,
+  parseWorkspaceBackupJson,
+} from './lib/security';
 import {
   bidKey,
   defaultDealState,
@@ -100,6 +106,7 @@ export default function App() {
   const [selectedBid, setSelectedBid] = useState<QualifiedBid | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [toolsMenuOpen, setToolsMenuOpen] = useState(false);
+  const [backupError, setBackupError] = useState<string | null>(null);
 
   const [rules, setRules] = useState<LiveRulesConfig>(DEFAULT_RULES);
   const [workspace, setWorkspace] = useState<WorkspaceStore>(() => loadWorkspaceStore());
@@ -125,6 +132,15 @@ export default function App() {
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [toolsMenuOpen]);
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mobileMenuOpen]);
 
   useEffect(() => {
     saveWorkspaceStore(workspace);
@@ -166,15 +182,15 @@ export default function App() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (
-        enteredWorkspace &&
-        e.key === '/' &&
-        document.activeElement?.tagName !== 'INPUT' &&
-        document.activeElement?.tagName !== 'TEXTAREA' &&
-        document.activeElement?.tagName !== 'SELECT'
-      ) {
+      const tag = document.activeElement?.tagName;
+      if (!enteredWorkspace || tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.key === '/') {
         e.preventDefault();
-        searchInputRef.current?.focus();
+        setWorkspace((prev) => (prev.sidebarCollapsed ? { ...prev, sidebarCollapsed: false } : prev));
+        setTimeout(() => searchInputRef.current?.focus(), 0);
+      } else if (e.key === '[') {
+        e.preventDefault();
+        setWorkspace((prev) => ({ ...prev, sidebarCollapsed: !prev.sidebarCollapsed }));
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -270,22 +286,30 @@ export default function App() {
 
   const handleRestoreBackup = async (file: File | undefined) => {
     if (!file) return;
+    setBackupError(null);
+    if (file.size > MAX_BACKUP_JSON_BYTES) {
+      setBackupError('Backup file exceeds the 5 MB limit.');
+      return;
+    }
     try {
       const text = await file.text();
-      const parsed = JSON.parse(text) as Partial<WorkspaceStore>;
-      if (parsed.deals && typeof parsed.deals === 'object') {
-        setWorkspace((prev) => ({
-          version: 1,
-          theme:
-            parsed.theme === 'light' || parsed.theme === 'dark' || parsed.theme === 'system'
-              ? parsed.theme
-              : prev.theme,
-          deals: parsed.deals!,
-        }));
+      const parsed = parseWorkspaceBackupJson(text);
+      if (!parsed.ok) {
+        setBackupError(parsed.error);
+        return;
       }
+      setWorkspace((prev) => ({
+        ...parsed.store,
+        sidebarCollapsed: prev.sidebarCollapsed,
+      }));
     } catch {
-      // Ignore invalid backup file
+      setBackupError('Could not read selected backup file.');
     }
+  };
+
+  const handleToggleSidebarCollapsed = () => {
+    setToolsMenuOpen(false);
+    setWorkspace((prev) => ({ ...prev, sidebarCollapsed: !prev.sidebarCollapsed }));
   };
 
   const handleCustomBundle = (nextBundle: TriageBundle) => {
@@ -330,22 +354,65 @@ export default function App() {
   };
 
   const activeDealState = selectedBid ? workspace.deals[bidKey(selectedBid)] ?? null : null;
+  const isCollapsed = Boolean(workspace.sidebarCollapsed);
 
   return (
-    <div className="app-layout">
+    <div className={`app-layout ${isCollapsed ? 'sidebar-collapsed' : ''}`}>
+      <div
+        className={`sidebar-backdrop ${mobileMenuOpen ? 'visible' : ''}`}
+        aria-hidden="true"
+        onClick={() => setMobileMenuOpen(false)}
+      />
+
       <aside className={`sidebar ${mobileMenuOpen ? 'mobile-open' : ''}`} aria-label="Workspace navigation">
         <div className="sidebar-brand">
-          <span className="brand-glyph" aria-hidden="true">
-            <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
-              <path
-                d="M2 3h8M2 6h6M2 9h4"
-                stroke="currentColor"
-                strokeWidth="1.6"
-                strokeLinecap="round"
-              />
-            </svg>
-          </span>
-          <span className="brand-name">PhilGEPS Triage</span>
+          <button
+            id="brand-home-btn"
+            type="button"
+            className="sidebar-brand-btn"
+            title="All verticals (Landing screen)"
+            onClick={() => {
+              setMobileMenuOpen(false);
+              setEnteredWorkspace(false);
+            }}
+          >
+            <span className="brand-glyph" aria-hidden="true">
+              <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
+                <path
+                  d="M2 3h8M2 6h6M2 9h4"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                  strokeLinecap="round"
+                />
+              </svg>
+            </span>
+            <span className="brand-name">PhilGEPS Triage</span>
+          </button>
+
+          <button
+            id="desktop-sidebar-toggle"
+            type="button"
+            className="sidebar-icon-btn sidebar-collapse-btn"
+            aria-label={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            title={isCollapsed ? 'Expand sidebar ([)' : 'Collapse sidebar ([)'}
+            onClick={handleToggleSidebarCollapsed}
+          >
+            {isCollapsed ? (
+              <PanelLeftOpen size={16} strokeWidth={1.5} />
+            ) : (
+              <PanelLeftClose size={16} strokeWidth={1.5} />
+            )}
+          </button>
+
+          <button
+            id="mobile-sidebar-close-btn"
+            type="button"
+            className="sidebar-icon-btn mobile-close-btn"
+            aria-label="Close navigation menu"
+            onClick={() => setMobileMenuOpen(false)}
+          >
+            <X size={16} strokeWidth={1.5} />
+          </button>
         </div>
 
         <div className="sidebar-search">
@@ -370,6 +437,7 @@ export default function App() {
           <button
             id="tab-overview"
             type="button"
+            title="Overview"
             className={`nav-row ${activeView === 'overview' ? 'active' : ''}`}
             onClick={() => navigate('overview')}
           >
@@ -382,6 +450,7 @@ export default function App() {
           <button
             id="tab-pipeline"
             type="button"
+            title={`Pipeline (${metrics.qualified_tenders})`}
             className={`nav-row ${activeView === 'pipeline' ? 'active' : ''}`}
             onClick={() => navigate('pipeline')}
           >
@@ -395,6 +464,7 @@ export default function App() {
           <button
             id="tab-exceptions"
             type="button"
+            title={`Exceptions (${metrics.quarantined_rows.toLocaleString()})`}
             className={`nav-row ${activeView === 'exceptions' ? 'active' : ''}`}
             onClick={() => navigate('exceptions')}
           >
@@ -408,6 +478,7 @@ export default function App() {
           <button
             id="tab-upload"
             type="button"
+            title="Upload CSV"
             className={`nav-row ${activeView === 'upload' ? 'active' : ''}`}
             onClick={() => navigate('upload')}
           >
@@ -418,72 +489,7 @@ export default function App() {
           </button>
         </nav>
 
-        <div className="sidebar-section-label">SLA windows</div>
-        <div className="nav-stack" role="group" aria-label="Quick SLA filters">
-          <button
-            type="button"
-            className={`nav-row ${activeView === 'pipeline' && slaFilter === 'CRITICAL' ? 'active' : ''}`}
-            onClick={() => jumpToPipeline(slaFilter === 'CRITICAL' ? 'ALL' : 'CRITICAL')}
-          >
-            <span className="nav-row-icon">
-              <span className="sla-dot dot-critical" />
-            </span>
-            <span className="nav-row-label">Critical &le;3d</span>
-            <span className="nav-row-count">{metrics.sla_breakdown.CRITICAL}</span>
-          </button>
-
-          <button
-            type="button"
-            className={`nav-row ${activeView === 'pipeline' && slaFilter === 'HIGH' ? 'active' : ''}`}
-            onClick={() => jumpToPipeline(slaFilter === 'HIGH' ? 'ALL' : 'HIGH')}
-          >
-            <span className="nav-row-icon">
-              <span className="sla-dot dot-high" />
-            </span>
-            <span className="nav-row-label">High 4–7d</span>
-            <span className="nav-row-count">{metrics.sla_breakdown.HIGH}</span>
-          </button>
-
-          <button
-            type="button"
-            className={`nav-row ${activeView === 'pipeline' && slaFilter === 'STANDARD' ? 'active' : ''}`}
-            onClick={() => jumpToPipeline(slaFilter === 'STANDARD' ? 'ALL' : 'STANDARD')}
-          >
-            <span className="nav-row-icon">
-              <span className="sla-dot dot-standard" />
-            </span>
-            <span className="nav-row-label">Standard &gt;7d</span>
-            <span className="nav-row-count">{metrics.sla_breakdown.STANDARD}</span>
-          </button>
-
-          <button
-            type="button"
-            className={`nav-row ${activeView === 'exceptions' ? 'active' : ''}`}
-            onClick={() => navigate('exceptions')}
-          >
-            <span className="nav-row-icon">
-              <span className="sla-dot dot-expired" />
-            </span>
-            <span className="nav-row-label">Expired</span>
-            <span className="nav-row-count">{metrics.sla_breakdown.EXPIRED.toLocaleString()}</span>
-          </button>
-        </div>
-
         <div className="sidebar-foot">
-          <button
-            id="switch-vertical-btn"
-            type="button"
-            className="nav-row"
-            onClick={() => {
-              setMobileMenuOpen(false);
-              setEnteredWorkspace(false);
-            }}
-          >
-            <span className="nav-row-icon">
-              <ArrowLeft size={16} strokeWidth={1.5} />
-            </span>
-            <span className="nav-row-label">Switch vertical</span>
-          </button>
 
           <div className="theme-switch" role="group" aria-label="Appearance theme">
             <button
@@ -604,66 +610,73 @@ export default function App() {
 
       <div className="main-column">
         <header className="topbar">
-          <div className="topbar-left">
-            <button
-              type="button"
-              className="btn btn-quiet mobile-menu-btn"
-              aria-label="Toggle navigation"
-              onClick={() => setMobileMenuOpen((v) => !v)}
-            >
-              <Menu size={16} strokeWidth={1.5} />
-            </button>
-            <span className="breadcrumb">{VIEW_LABELS[activeView]}</span>
-            {isReconciled ? (
-              <span className="reconcile-note">
-                <Check size={16} strokeWidth={1.5} style={{ color: 'var(--sla-standard)' }} />
-                <span>100% reconciled</span>
-              </span>
-            ) : null}
-            {activeBundle.is_custom_upload ? (
-              <span className="custom-tag" style={{ fontSize: 12, color: 'var(--accent-ink)', fontFamily: 'var(--font-mono)' }}>
-                Custom CSV
-              </span>
-            ) : null}
-          </div>
-
-          <div className="topbar-right">
-            {activeBundle.is_custom_upload ? (
+          <div className="topbar-inner">
+            <div className="topbar-left">
               <button
-                id="download-custom-qualified-csv"
+                id="mobile-menu-open-btn"
                 type="button"
-                className="btn btn-secondary"
-                onClick={() =>
-                  triggerCsvDownload(activeBundle.qualified_bids, 'qualified_bids.csv')
-                }
+                className="btn btn-quiet mobile-menu-btn"
+                aria-label="Open navigation menu"
+                onClick={() => setMobileMenuOpen(true)}
               >
-                <FileSpreadsheet size={16} strokeWidth={1.5} />
-                Export CSV
+                <Menu size={16} strokeWidth={1.5} />
               </button>
-            ) : (
-              <a
-                id="download-excel-workbook"
-                href="/downloads/b2b_bid_pipeline.xlsx"
-                download="b2b_bid_pipeline.xlsx"
-                className="btn btn-secondary"
-              >
-                <FileSpreadsheet size={16} strokeWidth={1.5} />
-                Excel workbook
-              </a>
-            )}
-            <button
-              id="nav-upload-cta"
-              type="button"
-              className="btn btn-primary"
-              onClick={() => navigate('upload')}
-            >
-              <Upload size={16} strokeWidth={1.5} />
-              Upload CSV
-            </button>
+              <span className="breadcrumb">{VIEW_LABELS[activeView]}</span>
+              {isReconciled ? (
+                <span className="reconcile-note">
+                  <Check size={16} strokeWidth={1.5} style={{ color: 'var(--sla-standard)' }} />
+                  <span>100% reconciled</span>
+                </span>
+              ) : null}
+              {activeBundle.is_custom_upload ? (
+                <span className="custom-tag" style={{ fontSize: 12, color: 'var(--accent-ink)', fontFamily: 'var(--font-mono)' }}>
+                  Custom CSV
+                </span>
+              ) : null}
+            </div>
+
+            <div className="topbar-right">
+              {activeBundle.is_custom_upload ? (
+                <button
+                  id="download-custom-qualified-csv"
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() =>
+                    triggerCsvDownload(activeBundle.qualified_bids, 'qualified_bids.csv')
+                  }
+                >
+                  <FileSpreadsheet size={16} strokeWidth={1.5} />
+                  Export CSV
+                </button>
+              ) : (
+                <a
+                  id="download-excel-workbook"
+                  href="/downloads/b2b_bid_pipeline.xlsx"
+                  download="b2b_bid_pipeline.xlsx"
+                  className="btn btn-secondary"
+                >
+                  <FileSpreadsheet size={16} strokeWidth={1.5} />
+                  Excel workbook
+                </a>
+              )}
+            </div>
           </div>
         </header>
 
         <main className="content-wrap">
+          {backupError ? (
+            <div className="error-box" role="alert" style={{ marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+              <span>{backupError}</span>
+              <button
+                type="button"
+                className="btn btn-quiet btn-sm"
+                aria-label="Dismiss backup error"
+                onClick={() => setBackupError(null)}
+              >
+                <X size={14} strokeWidth={1.5} />
+              </button>
+            </div>
+          ) : null}
           <div key={activeView} className="view-transition">
             {activeView === 'overview' ? (
               <>

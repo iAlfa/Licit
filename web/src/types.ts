@@ -26,6 +26,7 @@ export interface DealWorkflowState {
 export interface WorkspaceStore {
   version: 1;
   theme: ThemeMode;
+  sidebarCollapsed?: boolean;
   deals: Record<string, DealWorkflowState>;
 }
 
