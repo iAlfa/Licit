@@ -600,7 +600,7 @@ export default function App() {
                   onClick={() => setToolsMenuOpen(false)}
                 >
                   <ExternalLink size={15} strokeWidth={1.5} />
-                  <span>Source code &amp; 41 tests</span>
+                  <span>Source code &amp; 49 tests</span>
                 </a>
               </div>
             ) : null}
