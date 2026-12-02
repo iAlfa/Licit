@@ -579,94 +579,96 @@ export default function App() {
         </header>
 
         <main className="content-wrap">
-          {activeView === 'overview' ? (
-            <>
-              <div className="page-header">
-                <div>
-                  <h1 className="page-title">
-                    {dateParts.monthDay}{' '}
-                    {dateParts.year ? <span className="page-title-muted">{dateParts.year}</span> : null}
-                  </h1>
-                  <p className="page-subtitle">
-                    {metrics.supplier_vertical} &middot; {metrics.input_files.join(' + ')}
-                  </p>
+          <div key={activeView} className="view-transition">
+            {activeView === 'overview' ? (
+              <>
+                <div className="page-header">
+                  <div>
+                    <h1 className="page-title">
+                      {dateParts.monthDay}{' '}
+                      {dateParts.year ? <span className="page-title-muted">{dateParts.year}</span> : null}
+                    </h1>
+                    <p className="page-subtitle">
+                      {metrics.supplier_vertical} &middot; {metrics.input_files.join(' + ')}
+                    </p>
+                  </div>
+                  <div className="source-meta">As-of {metrics.as_of_datetime_pht}</div>
                 </div>
-                <div className="source-meta">As-of {metrics.as_of_datetime_pht}</div>
-              </div>
-              <OverviewView metrics={metrics} onJumpToPipeline={jumpToPipeline} />
-            </>
-          ) : activeView === 'pipeline' ? (
-            <>
-              <div className="page-header" style={{ marginBottom: 16 }}>
-                <div>
-                  <h1 className="page-title" style={{ fontSize: 24 }}>
-                    Qualified bid queue
-                  </h1>
-                  <p className="page-subtitle">
-                    {metrics.supplier_vertical} &middot; {metrics.qualified_tenders} open tenders
-                    ({formatWholePhp(metrics.qualified_pipeline_abc_php)})
-                  </p>
+                <OverviewView metrics={metrics} onJumpToPipeline={jumpToPipeline} />
+              </>
+            ) : activeView === 'pipeline' ? (
+              <>
+                <div className="page-header" style={{ marginBottom: 16 }}>
+                  <div>
+                    <h1 className="page-title" style={{ fontSize: 24 }}>
+                      Qualified bid queue
+                    </h1>
+                    <p className="page-subtitle">
+                      {metrics.supplier_vertical} &middot; {metrics.qualified_tenders} open tenders
+                      ({formatWholePhp(metrics.qualified_pipeline_abc_php)})
+                    </p>
+                  </div>
+                  <div className="source-meta">As-of {metrics.as_of_datetime_pht}</div>
                 </div>
-                <div className="source-meta">As-of {metrics.as_of_datetime_pht}</div>
-              </div>
-              <PipelineView
-                bids={activeBundle.qualified_bids}
-                metrics={metrics}
-                hasOpenTenders={Boolean(activeBundle.open_tenders?.length)}
-                rules={rules}
-                onRulesChange={setRules}
-                onResetRules={() => setRules(DEFAULT_RULES)}
-                slaFilter={slaFilter}
-                onSlaFilterChange={setSlaFilter}
-                globalSearch={globalSearch}
-                selectedBid={selectedBid}
-                onSelectBid={setSelectedBid}
-                deals={workspace.deals}
-                onBulkUpdateDeals={handleBulkUpdateDeals}
-              />
-            </>
-          ) : activeView === 'exceptions' ? (
-            <>
-              <div className="page-header" style={{ marginBottom: 16 }}>
-                <div>
-                  <h1 className="page-title" style={{ fontSize: 24 }}>
-                    Quarantined exceptions
-                  </h1>
-                  <p className="page-subtitle">
-                    {metrics.quarantined_rows.toLocaleString()} dirty or expired rows isolated
-                    from {metrics.raw_rows_ingested.toLocaleString()} raw rows
-                  </p>
+                <PipelineView
+                  bids={activeBundle.qualified_bids}
+                  metrics={metrics}
+                  hasOpenTenders={Boolean(activeBundle.open_tenders?.length)}
+                  rules={rules}
+                  onRulesChange={setRules}
+                  onResetRules={() => setRules(DEFAULT_RULES)}
+                  slaFilter={slaFilter}
+                  onSlaFilterChange={setSlaFilter}
+                  globalSearch={globalSearch}
+                  selectedBid={selectedBid}
+                  onSelectBid={setSelectedBid}
+                  deals={workspace.deals}
+                  onBulkUpdateDeals={handleBulkUpdateDeals}
+                />
+              </>
+            ) : activeView === 'exceptions' ? (
+              <>
+                <div className="page-header" style={{ marginBottom: 16 }}>
+                  <div>
+                    <h1 className="page-title" style={{ fontSize: 24 }}>
+                      Quarantined exceptions
+                    </h1>
+                    <p className="page-subtitle">
+                      {metrics.quarantined_rows.toLocaleString()} dirty or expired rows isolated
+                      from {metrics.raw_rows_ingested.toLocaleString()} raw rows
+                    </p>
+                  </div>
+                  <div className="source-meta">As-of {metrics.as_of_datetime_pht}</div>
                 </div>
-                <div className="source-meta">As-of {metrics.as_of_datetime_pht}</div>
-              </div>
-              <ExceptionsView
-                metrics={metrics}
-                exceptionsPreview={activeBundle.exceptions_preview}
-                allExceptions={activeBundle.all_exceptions}
-                totalExceptionsCount={activeBundle.exceptions_total_count}
-                isCustomUpload={activeBundle.is_custom_upload}
-                globalSearch={globalSearch}
-              />
-            </>
-          ) : (
-            <>
-              <div className="page-header" style={{ marginBottom: 16 }}>
-                <div>
-                  <h1 className="page-title" style={{ fontSize: 24 }}>
-                    Upload PhilGEPS CSV
-                  </h1>
-                  <p className="page-subtitle">
-                    Run deterministic qualification and SLA triage on your own local exports
-                  </p>
+                <ExceptionsView
+                  metrics={metrics}
+                  exceptionsPreview={activeBundle.exceptions_preview}
+                  allExceptions={activeBundle.all_exceptions}
+                  totalExceptionsCount={activeBundle.exceptions_total_count}
+                  isCustomUpload={activeBundle.is_custom_upload}
+                  globalSearch={globalSearch}
+                />
+              </>
+            ) : (
+              <>
+                <div className="page-header" style={{ marginBottom: 16 }}>
+                  <div>
+                    <h1 className="page-title" style={{ fontSize: 24 }}>
+                      Upload PhilGEPS CSV
+                    </h1>
+                    <p className="page-subtitle">
+                      Run deterministic qualification and SLA triage on your own local exports
+                    </p>
+                  </div>
                 </div>
-              </div>
-              <UploadView
-                isCustomUpload={activeBundle.is_custom_upload}
-                onBundleProduced={handleCustomBundle}
-                onResetDemo={handleResetDemo}
-              />
-            </>
-          )}
+                <UploadView
+                  isCustomUpload={activeBundle.is_custom_upload}
+                  onBundleProduced={handleCustomBundle}
+                  onResetDemo={handleResetDemo}
+                />
+              </>
+            )}
+          </div>
         </main>
       </div>
 
