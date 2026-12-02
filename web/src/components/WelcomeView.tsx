@@ -86,6 +86,27 @@ export function WelcomeView({
 
   return (
     <div className="welcome-shell">
+      <div className="welcome-bg-stage" aria-hidden="true">
+        <img
+          src="/media/ph-civic.webp"
+          alt=""
+          className="welcome-bg-slide welcome-bg-slide-1"
+          decoding="async"
+        />
+        <img
+          src="/media/ph-infra.webp"
+          alt=""
+          className="welcome-bg-slide welcome-bg-slide-2"
+          decoding="async"
+        />
+        <img
+          src="/media/ph-skyline.webp"
+          alt=""
+          className="welcome-bg-slide welcome-bg-slide-3"
+          decoding="async"
+        />
+        <div className="welcome-bg-veil" />
+      </div>
       <header className="welcome-topbar">
         <div className="welcome-brand">
           <span className="brand-glyph" aria-hidden="true">
