@@ -5,7 +5,6 @@ import {
   Check,
   ChevronUp,
   Download,
-  ExternalLink,
   FileSpreadsheet,
   ListFilter,
   Menu,
@@ -589,19 +588,6 @@ export default function App() {
                   <Upload size={15} strokeWidth={1.5} />
                   <span>Import deal backup (.json)</span>
                 </button>
-                <div className="sidebar-dropdown-divider" role="separator" />
-                <a
-                  id="source-repo-link"
-                  href="https://github.com/iAlfa/Numbers"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  role="menuitem"
-                  className="sidebar-dropdown-item subtle"
-                  onClick={() => setToolsMenuOpen(false)}
-                >
-                  <ExternalLink size={15} strokeWidth={1.5} />
-                  <span>Source code &amp; 49 tests</span>
-                </a>
               </div>
             ) : null}
           </div>
