@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   BarChart3,
   Check,
+  ChevronUp,
   Download,
   ExternalLink,
   FileSpreadsheet,
@@ -11,6 +12,7 @@ import {
   Menu,
   Monitor,
   Moon,
+  MoreHorizontal,
   Search,
   Sun,
   Upload,
@@ -97,12 +99,32 @@ export default function App() {
   const [globalSearch, setGlobalSearch] = useState<string>('');
   const [selectedBid, setSelectedBid] = useState<QualifiedBid | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [toolsMenuOpen, setToolsMenuOpen] = useState(false);
 
   const [rules, setRules] = useState<LiveRulesConfig>(DEFAULT_RULES);
   const [workspace, setWorkspace] = useState<WorkspaceStore>(() => loadWorkspaceStore());
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const restoreInputRef = useRef<HTMLInputElement | null>(null);
+  const toolsMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!toolsMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (toolsMenuRef.current && !toolsMenuRef.current.contains(e.target as Node)) {
+        setToolsMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setToolsMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [toolsMenuOpen]);
 
   useEffect(() => {
     saveWorkspaceStore(workspace);
@@ -291,6 +313,20 @@ export default function App() {
   const navigate = (view: ActiveView) => {
     setActiveView(view);
     setMobileMenuOpen(false);
+  };
+
+  const handleChangeVertical = (presetId: string) => {
+    const preset = VERTICAL_PRESETS.find((p) => p.id === presetId);
+    if (!preset) return;
+    setRules((prev) => ({
+      ...prev,
+      presetId: preset.id,
+      minAbcPhp: preset.minAbcPhp,
+      maxAbcPhp: preset.maxAbcPhp,
+      minBusinessDaysBuffer: preset.minBusinessDaysBuffer,
+    }));
+    setSlaFilter('ALL');
+    setSelectedBid(null);
   };
 
   const activeDealState = selectedBid ? workspace.deals[bidKey(selectedBid)] ?? null : null;
@@ -482,15 +518,7 @@ export default function App() {
             </button>
           </div>
 
-          <div className="sidebar-foot-links">
-            <button
-              type="button"
-              className="sidebar-foot-btn"
-              onClick={() => downloadWorkspaceBackup(workspace)}
-            >
-              <Download size={16} strokeWidth={1.5} />
-              <span>Backup workspace JSON</span>
-            </button>
+          <div className="sidebar-menu-wrap" ref={toolsMenuRef}>
             <input
               ref={restoreInputRef}
               type="file"
@@ -501,18 +529,75 @@ export default function App() {
                 e.target.value = '';
               }}
             />
+
             <button
+              id="workspace-tools-btn"
               type="button"
-              className="sidebar-foot-btn"
-              onClick={() => restoreInputRef.current?.click()}
+              className="sidebar-menu-trigger"
+              aria-haspopup="menu"
+              aria-expanded={toolsMenuOpen}
+              onClick={() => setToolsMenuOpen((v) => !v)}
             >
-              <Upload size={16} strokeWidth={1.5} />
-              <span>Restore workspace JSON</span>
+              <span className="sidebar-menu-trigger-left">
+                <MoreHorizontal size={16} strokeWidth={1.5} />
+                <span>Workspace tools</span>
+              </span>
+              <ChevronUp
+                size={14}
+                strokeWidth={1.5}
+                style={{
+                  transform: toolsMenuOpen ? 'rotate(180deg)' : 'rotate(0deg)',
+                  transition: 'transform 160ms var(--ease)',
+                }}
+              />
             </button>
-            <a href="https://github.com/iAlfa/Numbers" target="_blank" rel="noopener noreferrer">
-              <ExternalLink size={16} strokeWidth={1.5} />
-              <span>Repository &amp; 41 tests</span>
-            </a>
+
+            {toolsMenuOpen ? (
+              <div className="sidebar-dropdown" role="menu" aria-label="Workspace data and tools">
+                <div className="sidebar-dropdown-hint">
+                  Deal stages, notes &amp; RA 9184 checklists save in this browser. Export JSON to share or back up.
+                </div>
+                <button
+                  id="export-workspace-json-btn"
+                  type="button"
+                  role="menuitem"
+                  className="sidebar-dropdown-item"
+                  onClick={() => {
+                    downloadWorkspaceBackup(workspace);
+                    setToolsMenuOpen(false);
+                  }}
+                >
+                  <Download size={15} strokeWidth={1.5} />
+                  <span>Export deal backup (.json)</span>
+                </button>
+                <button
+                  id="import-workspace-json-btn"
+                  type="button"
+                  role="menuitem"
+                  className="sidebar-dropdown-item"
+                  onClick={() => {
+                    restoreInputRef.current?.click();
+                    setToolsMenuOpen(false);
+                  }}
+                >
+                  <Upload size={15} strokeWidth={1.5} />
+                  <span>Import deal backup (.json)</span>
+                </button>
+                <div className="sidebar-dropdown-divider" role="separator" />
+                <a
+                  id="source-repo-link"
+                  href="https://github.com/iAlfa/Numbers"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  role="menuitem"
+                  className="sidebar-dropdown-item subtle"
+                  onClick={() => setToolsMenuOpen(false)}
+                >
+                  <ExternalLink size={15} strokeWidth={1.5} />
+                  <span>Source code &amp; 41 tests</span>
+                </a>
+              </div>
+            ) : null}
           </div>
         </div>
       </aside>
@@ -592,7 +677,27 @@ export default function App() {
                       {metrics.supplier_vertical} &middot; {metrics.input_files.join(' + ')}
                     </p>
                   </div>
-                  <div className="source-meta">As-of {metrics.as_of_datetime_pht}</div>
+                  <div className="page-header-actions">
+                    {activeBundle.open_tenders?.length ? (
+                      <label className="overview-vertical-picker">
+                        <span className="overview-vertical-label">Supplier vertical</span>
+                        <select
+                          id="overview-vertical-select"
+                          className="select"
+                          aria-label="Supplier vertical"
+                          value={rules.presetId}
+                          onChange={(e) => handleChangeVertical(e.target.value)}
+                        >
+                          {VERTICAL_PRESETS.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.label}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    ) : null}
+                    <div className="source-meta">As-of {metrics.as_of_datetime_pht}</div>
+                  </div>
                 </div>
                 <OverviewView metrics={metrics} onJumpToPipeline={jumpToPipeline} />
               </>
