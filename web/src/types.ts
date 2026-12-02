@@ -1,4 +1,33 @@
 export type SlaTier = 'CRITICAL' | 'HIGH' | 'STANDARD';
+export type ThemeMode = 'light' | 'dark' | 'system';
+
+export type SlccStatus = 'ELIGIBLE' | 'NEEDS_JV' | 'EXEMPT_AMP' | 'UNCONFIGURED';
+
+export type DealStage = 'New' | 'Evaluating' | 'Pursuing' | 'Submitted' | 'No-Bid';
+
+export interface DealChecklist {
+  platinum: boolean;
+  mayorsPermit: boolean;
+  taxClearance: boolean;
+  slcc: boolean;
+  nfcc: boolean;
+  bidSecurity: boolean;
+}
+
+export interface DealWorkflowState {
+  stage: DealStage;
+  noBidReason: string;
+  owner: string;
+  notes: string;
+  checklist: DealChecklist;
+  updatedAt: string;
+}
+
+export interface WorkspaceStore {
+  version: 1;
+  theme: ThemeMode;
+  deals: Record<string, DealWorkflowState>;
+}
 
 export interface TopAgencyStat {
   agency: string;
@@ -84,6 +113,29 @@ export interface QualifiedBid {
   priority_agency_match: boolean;
   notice_status_at_export: string;
   recommended_action: string;
+  slcc_status?: SlccStatus;
+}
+
+export interface CompactOpenTender {
+  s: string;
+  r: string;
+  sol: string;
+  pe: string;
+  reg: string;
+  prov: string;
+  area: string;
+  title: string;
+  cls: string;
+  mode: string;
+  cat: string;
+  abc: number;
+  pub: string;
+  close: string;
+  eod: boolean;
+  del: string;
+  st: string;
+  cnt: number;
+  items: string;
 }
 
 export interface ExceptionRecord {
@@ -106,6 +158,7 @@ export interface TriageBundle {
   is_custom_upload?: boolean;
   metrics: PipelineMetrics;
   qualified_bids: QualifiedBid[];
+  open_tenders?: CompactOpenTender[];
   exceptions_preview: ExceptionRecord[];
   exceptions_total_count: number;
   all_exceptions?: ExceptionRecord[];
@@ -125,4 +178,13 @@ export interface VerticalPreset {
   sweetSpotMinAbcPhp: number;
   sweetSpotMaxAbcPhp: number;
   minBusinessDaysBuffer: number;
+}
+
+export interface LiveRulesConfig {
+  presetId: string;
+  minAbcPhp: number;
+  maxAbcPhp: number;
+  minBusinessDaysBuffer: number;
+  maxSlccPhp: number | null;
+  hideExceedsSlcc: boolean;
 }

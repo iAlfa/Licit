@@ -1,16 +1,36 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   BarChart3,
   Check,
+  Download,
   ExternalLink,
   FileSpreadsheet,
   ListFilter,
   Menu,
+  Monitor,
+  Moon,
   Search,
+  Sun,
   Upload,
 } from 'lucide-react';
-import type { QualifiedBid, TriageBundle } from './types';
+import type {
+  DealWorkflowState,
+  LiveRulesConfig,
+  QualifiedBid,
+  ThemeMode,
+  TriageBundle,
+  WorkspaceStore,
+} from './types';
+import { VERTICAL_PRESETS } from './lib/presets';
+import { reTriageBundle } from './lib/philgepsEngine';
+import {
+  bidKey,
+  defaultDealState,
+  downloadWorkspaceBackup,
+  loadWorkspaceStore,
+  saveWorkspaceStore,
+} from './lib/workflow';
 import { KpiStrip } from './components/KpiStrip';
 import { PipelineView, type SlaFilter } from './components/PipelineView';
 import { ExceptionsView } from './components/ExceptionsView';
@@ -27,6 +47,15 @@ const VIEW_LABELS: Record<ActiveView, string> = {
   upload: 'Upload CSV',
 };
 
+const DEFAULT_RULES: LiveRulesConfig = {
+  presetId: 'ict',
+  minAbcPhp: VERTICAL_PRESETS[0].minAbcPhp,
+  maxAbcPhp: VERTICAL_PRESETS[0].maxAbcPhp,
+  minBusinessDaysBuffer: VERTICAL_PRESETS[0].minBusinessDaysBuffer,
+  maxSlccPhp: null,
+  hideExceedsSlcc: false,
+};
+
 function formatDocketDateParts(asOfPht: string): { monthDay: string; year: string } {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(asOfPht);
   if (!m) return { monthDay: asOfPht, year: '' };
@@ -41,9 +70,20 @@ function formatDocketDateParts(asOfPht: string): { monthDay: string; year: strin
   };
 }
 
+function isDefaultRules(rules: LiveRulesConfig): boolean {
+  return (
+    rules.presetId === DEFAULT_RULES.presetId &&
+    rules.minAbcPhp === DEFAULT_RULES.minAbcPhp &&
+    rules.maxAbcPhp === DEFAULT_RULES.maxAbcPhp &&
+    rules.minBusinessDaysBuffer === DEFAULT_RULES.minBusinessDaysBuffer &&
+    rules.maxSlccPhp === null &&
+    rules.hideExceedsSlcc === false
+  );
+}
+
 export default function App() {
   const [demoBundle, setDemoBundle] = useState<TriageBundle | null>(null);
-  const [activeBundle, setActiveBundle] = useState<TriageBundle | null>(null);
+  const [sourceBundle, setSourceBundle] = useState<TriageBundle | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [activeView, setActiveView] = useState<ActiveView>('pipeline');
   const [slaFilter, setSlaFilter] = useState<SlaFilter>('ALL');
@@ -51,7 +91,29 @@ export default function App() {
   const [selectedBid, setSelectedBid] = useState<QualifiedBid | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
+  const [rules, setRules] = useState<LiveRulesConfig>(DEFAULT_RULES);
+  const [workspace, setWorkspace] = useState<WorkspaceStore>(() => loadWorkspaceStore());
+
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const restoreInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Sync theme to document root + listen to OS theme changes when set to 'system'
+  useEffect(() => {
+    saveWorkspaceStore(workspace);
+    const applyTheme = () => {
+      const dark =
+        workspace.theme === 'dark' ||
+        (workspace.theme === 'system' &&
+          window.matchMedia &&
+          window.matchMedia('(prefers-color-scheme: dark)').matches);
+      document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+    };
+    applyTheme();
+    if (workspace.theme !== 'system' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    mq.addEventListener('change', applyTheme);
+    return () => mq.removeEventListener('change', applyTheme);
+  }, [workspace]);
 
   useEffect(() => {
     let cancelled = false;
@@ -63,7 +125,7 @@ export default function App() {
       .then((data) => {
         if (cancelled) return;
         setDemoBundle(data);
-        setActiveBundle(data);
+        setSourceBundle(data);
       })
       .catch((err) => {
         if (cancelled) return;
@@ -74,7 +136,6 @@ export default function App() {
     };
   }, []);
 
-  // Keyboard shortcut: press '/' to focus sidebar search
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (
@@ -90,6 +151,15 @@ export default function App() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
+
+  // Re-triage instantaneously whenever live rules change (falls back to exact Python bundle on defaults)
+  const activeBundle = useMemo(() => {
+    if (!sourceBundle) return null;
+    if (!sourceBundle.is_custom_upload && isDefaultRules(rules)) {
+      return sourceBundle;
+    }
+    return reTriageBundle(sourceBundle, rules);
+  }, [sourceBundle, rules]);
 
   if (loadError) {
     return (
@@ -115,8 +185,61 @@ export default function App() {
   const isReconciled = accounted === metrics.raw_rows_ingested;
   const dateParts = formatDocketDateParts(metrics.as_of_datetime_pht);
 
+  const handleThemeChange = (theme: ThemeMode) => {
+    setWorkspace((prev) => ({ ...prev, theme }));
+  };
+
+  const handleUpdateDeal = (key: string, patch: Partial<DealWorkflowState>) => {
+    setWorkspace((prev) => {
+      const current = prev.deals[key] ?? defaultDealState();
+      return {
+        ...prev,
+        deals: {
+          ...prev.deals,
+          [key]: {
+            ...current,
+            ...patch,
+            updatedAt: new Date().toISOString(),
+          },
+        },
+      };
+    });
+  };
+
+  const handleBulkUpdateDeals = (keys: string[], patch: Partial<DealWorkflowState>) => {
+    setWorkspace((prev) => {
+      const nextDeals = { ...prev.deals };
+      const now = new Date().toISOString();
+      for (const k of keys) {
+        const current = nextDeals[k] ?? defaultDealState();
+        nextDeals[k] = { ...current, ...patch, updatedAt: now };
+      }
+      return { ...prev, deals: nextDeals };
+    });
+  };
+
+  const handleRestoreBackup = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text) as Partial<WorkspaceStore>;
+      if (parsed.deals && typeof parsed.deals === 'object') {
+        setWorkspace((prev) => ({
+          version: 1,
+          theme:
+            parsed.theme === 'light' || parsed.theme === 'dark' || parsed.theme === 'system'
+              ? parsed.theme
+              : prev.theme,
+          deals: parsed.deals!,
+        }));
+      }
+    } catch {
+      // Ignore invalid backup file
+    }
+  };
+
   const handleCustomBundle = (nextBundle: TriageBundle) => {
-    setActiveBundle(nextBundle);
+    setSourceBundle(nextBundle);
     setSelectedBid(null);
     setSlaFilter('ALL');
     setActiveView('pipeline');
@@ -124,7 +247,8 @@ export default function App() {
 
   const handleResetDemo = () => {
     if (demoBundle) {
-      setActiveBundle(demoBundle);
+      setSourceBundle(demoBundle);
+      setRules(DEFAULT_RULES);
       setSelectedBid(null);
       setSlaFilter('ALL');
     }
@@ -140,6 +264,8 @@ export default function App() {
     setActiveView(view);
     setMobileMenuOpen(false);
   };
+
+  const activeDealState = selectedBid ? workspace.deals[bidKey(selectedBid)] ?? null : null;
 
   return (
     <div className="app-layout">
@@ -280,11 +406,71 @@ export default function App() {
         </div>
 
         <div className="sidebar-foot">
-          <div>Asia/Manila (PHT) &middot; 2026 Q3</div>
-          <a href="https://github.com/iAlfa/Numbers" target="_blank" rel="noopener noreferrer">
-            <ExternalLink size={16} strokeWidth={1.5} />
-            <span>Repository &amp; 41 tests</span>
-          </a>
+          <div className="theme-switch" role="group" aria-label="Appearance theme">
+            <button
+              id="theme-light-btn"
+              type="button"
+              className={`theme-btn ${workspace.theme === 'light' ? 'active' : ''}`}
+              onClick={() => handleThemeChange('light')}
+              title="Warm Stone Light"
+            >
+              <Sun size={14} strokeWidth={1.5} />
+              <span>Light</span>
+            </button>
+            <button
+              id="theme-dark-btn"
+              type="button"
+              className={`theme-btn ${workspace.theme === 'dark' ? 'active' : ''}`}
+              onClick={() => handleThemeChange('dark')}
+              title="Graphite Dark"
+            >
+              <Moon size={14} strokeWidth={1.5} />
+              <span>Dark</span>
+            </button>
+            <button
+              id="theme-system-btn"
+              type="button"
+              className={`theme-btn ${workspace.theme === 'system' ? 'active' : ''}`}
+              onClick={() => handleThemeChange('system')}
+              title="Follow system appearance"
+            >
+              <Monitor size={14} strokeWidth={1.5} />
+              <span>Auto</span>
+            </button>
+          </div>
+
+          <div className="sidebar-foot-links">
+            <button
+              type="button"
+              className="sidebar-foot-btn"
+              onClick={() => downloadWorkspaceBackup(workspace)}
+            >
+              <Download size={16} strokeWidth={1.5} />
+              <span>Backup workspace JSON</span>
+            </button>
+            <input
+              ref={restoreInputRef}
+              type="file"
+              accept=".json,application/json"
+              style={{ display: 'none' }}
+              onChange={(e) => {
+                handleRestoreBackup(e.target.files?.[0]);
+                e.target.value = '';
+              }}
+            />
+            <button
+              type="button"
+              className="sidebar-foot-btn"
+              onClick={() => restoreInputRef.current?.click()}
+            >
+              <Upload size={16} strokeWidth={1.5} />
+              <span>Restore workspace JSON</span>
+            </button>
+            <a href="https://github.com/iAlfa/Numbers" target="_blank" rel="noopener noreferrer">
+              <ExternalLink size={16} strokeWidth={1.5} />
+              <span>Repository &amp; 41 tests</span>
+            </a>
+          </div>
         </div>
       </aside>
 
@@ -307,7 +493,7 @@ export default function App() {
               </span>
             ) : null}
             {activeBundle.is_custom_upload ? (
-              <span className="custom-tag" style={{ fontSize: 12, color: 'var(--accent)', fontFamily: 'var(--font-mono)' }}>
+              <span className="custom-tag" style={{ fontSize: 12, color: 'var(--accent-ink)', fontFamily: 'var(--font-mono)' }}>
                 Custom CSV
               </span>
             ) : null}
@@ -360,9 +546,7 @@ export default function App() {
                 {metrics.supplier_vertical} &middot; {metrics.input_files.join(' + ')}
               </p>
             </div>
-            <div className="source-meta">
-              As-of {metrics.as_of_datetime_pht}
-            </div>
+            <div className="source-meta">As-of {metrics.as_of_datetime_pht}</div>
           </div>
 
           <KpiStrip metrics={metrics} />
@@ -371,11 +555,17 @@ export default function App() {
             <PipelineView
               bids={activeBundle.qualified_bids}
               metrics={metrics}
+              hasOpenTenders={Boolean(activeBundle.open_tenders?.length)}
+              rules={rules}
+              onRulesChange={setRules}
+              onResetRules={() => setRules(DEFAULT_RULES)}
               slaFilter={slaFilter}
               onSlaFilterChange={setSlaFilter}
               globalSearch={globalSearch}
               selectedBid={selectedBid}
               onSelectBid={setSelectedBid}
+              deals={workspace.deals}
+              onBulkUpdateDeals={handleBulkUpdateDeals}
             />
           ) : activeView === 'exceptions' ? (
             <ExceptionsView
@@ -398,7 +588,12 @@ export default function App() {
         </main>
       </div>
 
-      <BidDrawer bid={selectedBid} onClose={() => setSelectedBid(null)} />
+      <BidDrawer
+        bid={selectedBid}
+        dealState={activeDealState}
+        onUpdateDeal={handleUpdateDeal}
+        onClose={() => setSelectedBid(null)}
+      />
     </div>
   );
 }

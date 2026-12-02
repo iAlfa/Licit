@@ -1,4 +1,4 @@
-"""Export verified Python pipeline outputs into static JSON and downloadable assets for the Vercel web app."""
+"""Export verified Python pipeline outputs (including open tenders for live rule tuning) to web/public/."""
 
 from __future__ import annotations
 
@@ -6,22 +6,65 @@ import csv
 import json
 import shutil
 from collections import defaultdict
+from datetime import datetime
 from pathlib import Path
 from typing import Dict, List
 
+from src.ingest import MANILA_TZ, load_input_files
+from src.validate import validate_and_rollup
+
 
 def export_web_bundle(
+    raw_dir: Path = Path("data/raw"),
     outputs_dir: Path = Path("outputs"),
     web_public_dir: Path = Path("web/public"),
+    as_of_iso: str = "2026-07-15 09:00",
     max_exception_preview: int = 250,
 ) -> Path:
-    """Package verified Python outputs for instant zero-server loading in the web app."""
+    """Package verified Python outputs + validated open tenders for instant zero-server interaction."""
     metrics_path = outputs_dir / "summary_metrics.json"
     qual_csv_path = outputs_dir / "qualified_bids.csv"
     exc_csv_path = outputs_dir / "exceptions_log.csv"
     xlsx_path = outputs_dir / "b2b_bid_pipeline.xlsx"
 
     metrics = json.loads(metrics_path.read_text(encoding="utf-8"))
+
+    # Export all validated open tenders (tender grain) so live vertical/ABC/SLCC rule tuning
+    # runs deterministically in <10ms on the full 1,333-tender universe without re-uploading CSVs.
+    as_of_dt = datetime.strptime(as_of_iso, "%Y-%m-%d %H:%M").replace(tzinfo=MANILA_TZ)
+    _, raw_rows = load_input_files([raw_dir])
+    validation = validate_and_rollup(
+        raw_rows=raw_rows,
+        as_of_dt=as_of_dt,
+        tz=MANILA_TZ,
+        historical_replay_mode=bool(metrics.get("historical_replay_mode", True)),
+    )
+
+    open_tenders: List[Dict[str, object]] = []
+    for t in validation.tenders:
+        open_tenders.append(
+            {
+                "s": t.source_system,
+                "r": t.bid_reference_no,
+                "sol": t.solicitation_no,
+                "pe": t.procuring_entity,
+                "reg": t.region,
+                "prov": t.province,
+                "area": t.area_of_delivery,
+                "title": t.notice_title,
+                "cls": t.classification,
+                "mode": t.procurement_mode,
+                "cat": t.procurement_category,
+                "abc": t.abc_php,
+                "pub": t.published_at.strftime("%Y-%m-%d"),
+                "close": t.closing_at.strftime("%Y-%m-%d %H:%M"),
+                "eod": t.closing_time_assumed,
+                "del": t.delivery_period,
+                "st": t.bid_notice_status,
+                "cnt": t.line_item_count,
+                "items": t.line_items_summary,
+            }
+        )
 
     qualified_bids: List[Dict[str, object]] = []
     with qual_csv_path.open("r", encoding="utf-8") as fh:
@@ -58,7 +101,6 @@ def export_web_bundle(
                 }
             )
 
-    # Balanced preview of real exceptions across every observed exception code
     by_code: Dict[str, List[Dict[str, object]]] = defaultdict(list)
     total_exceptions = 0
     with exc_csv_path.open("r", encoding="utf-8") as fh:
@@ -83,7 +125,6 @@ def export_web_bundle(
                     }
                 )
 
-    # Round-robin pick so rare codes (like DUPLICATE_RECORD & CLOSING_BEFORE_PUBLISHED) are guaranteed visible
     exceptions_preview: List[Dict[str, object]] = []
     ordered_codes = sorted(by_code.keys(), key=lambda c: len(by_code[c]))
     idx = 0
@@ -106,13 +147,13 @@ def export_web_bundle(
         "bundle_source": "Verified Python Pipeline Output (Official 2026 Q3 PhilGEPS 1.5 + mPhilGEPS)",
         "metrics": metrics,
         "qualified_bids": qualified_bids,
+        "open_tenders": open_tenders,
         "exceptions_preview": exceptions_preview,
         "exceptions_total_count": total_exceptions,
     }
     bundle_path = data_dir / "demo_bundle.json"
     bundle_path.write_text(json.dumps(bundle, separators=(",", ":")), encoding="utf-8")
 
-    # Copy real downloadable business deliverables into web/public/downloads/
     for src_file in (xlsx_path, qual_csv_path, exc_csv_path):
         if src_file.exists():
             shutil.copy2(src_file, downloads_dir / src_file.name)

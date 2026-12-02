@@ -1,9 +1,12 @@
 import Papa from 'papaparse';
 import type {
+  CompactOpenTender,
   ExceptionRecord,
+  LiveRulesConfig,
   PipelineMetrics,
   QualifiedBid,
   SlaTier,
+  SlccStatus,
   TriageBundle,
   VerticalPreset,
 } from '../types';
@@ -12,6 +15,7 @@ import {
   PREFERRED_MODES,
   PRIORITY_AGENCIES,
   PRIORITY_REGIONS,
+  VERTICAL_PRESETS,
 } from './presets';
 
 const NULL_SENTINELS = new Set(['', 'null', 'none', 'n/a', 'na', '-', '--']);
@@ -60,16 +64,21 @@ const SLA_ACTION: Record<SlaTier, string> = {
   STANDARD: 'Queue for weekly bid review; validate specs & pre-bid schedule',
 };
 
-/** Manila local timestamp represented cleanly via UTC+8 offset (no DST in Philippines). */
+const PUBLIC_BIDDING_MODES = new Set([
+  'public bidding',
+  'competitive bidding (public bidding)',
+  'international competitive bidding',
+]);
+
 interface ManilaDateTime {
   epochMs: number;
   year: number;
-  month: number; // 1..12
-  day: number; // 1..31
+  month: number;
+  day: number;
   hour: number;
   minute: number;
-  isoDate: string; // YYYY-MM-DD
-  formattedDateTime: string; // YYYY-MM-DD HH:MM PHT
+  isoDate: string;
+  formattedDateTime: string;
 }
 
 function pad2(n: number): string {
@@ -83,7 +92,6 @@ function makeManilaDateTime(
   hour: number,
   minute: number
 ): ManilaDateTime | null {
-  // Validate calendar date strictly
   const utcCheck = new Date(Date.UTC(year, month - 1, day, hour, minute, 0));
   if (
     utcCheck.getUTCFullYear() !== year ||
@@ -92,7 +100,6 @@ function makeManilaDateTime(
   ) {
     return null;
   }
-  // Asia/Manila is fixed UTC+08:00 (no DST)
   const epochMs = Date.UTC(year, month - 1, day, hour - 8, minute, 0);
   const isoDate = `${year}-${pad2(month)}-${pad2(day)}`;
   return {
@@ -107,13 +114,17 @@ function makeManilaDateTime(
   };
 }
 
-function parseAsOfDateTime(isoDate: string): ManilaDateTime {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate.trim());
+function parseAsOfDateTime(raw: string): ManilaDateTime {
+  let m = /^(\d{4})-(\d{2})-(\d{2})\s+(\d{2}):(\d{2})/.exec(raw.trim());
+  if (m) {
+    const dt = makeManilaDateTime(Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4]), Number(m[5]));
+    if (dt) return dt;
+  }
+  m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw.trim());
   if (m) {
     const dt = makeManilaDateTime(Number(m[1]), Number(m[2]), Number(m[3]), 9, 0);
     if (dt) return dt;
   }
-  // Fallback to current Asia/Manila time
   const nowPhtMs = Date.now() + 8 * 3600 * 1000;
   const d = new Date(nowPhtMs);
   return makeManilaDateTime(
@@ -156,7 +167,6 @@ function parsePhilgepsDate(
   const text = raw.trim().replace(/\s+/g, ' ');
   if (NULL_SENTINELS.has(text.toLowerCase())) return { dt: null, timeAssumed: false };
 
-  // 1. DD-Mon-YYYY hh:mm AM/PM (mPhilGEPS Closing Date)
   let m = /^(\d{1,2})-([A-Za-z]{3})-(\d{4})\s+(\d{1,2}):(\d{2})\s*(AM|PM)$/i.exec(text);
   if (m) {
     const mon = MONTH_MAP[m[2].toLowerCase()];
@@ -172,7 +182,6 @@ function parsePhilgepsDate(
     }
   }
 
-  // 2. DD-Mon-YYYY (mPhilGEPS Published Date)
   m = /^(\d{1,2})-([A-Za-z]{3})-(\d{4})$/i.exec(text);
   if (m) {
     const mon = MONTH_MAP[m[2].toLowerCase()];
@@ -184,7 +193,6 @@ function parsePhilgepsDate(
     }
   }
 
-  // 3. DD/MM/YYYY hh:mm AM/PM (Live notices portal)
   m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}):(\d{2})\s*(AM|PM)$/i.exec(text);
   if (m) {
     let hr = Number(m[4]);
@@ -197,7 +205,6 @@ function parsePhilgepsDate(
     };
   }
 
-  // 4. D/M/YYYY or DD/MM/YYYY (PhilGEPS 1.5 Published & Closing Date)
   m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(text);
   if (m) {
     return {
@@ -206,7 +213,14 @@ function parsePhilgepsDate(
     };
   }
 
-  // 5. YYYY-MM-DD
+  m = /^(\d{4})-(\d{2})-(\d{2})\s+(\d{2}):(\d{2})$/.exec(text);
+  if (m) {
+    return {
+      dt: makeManilaDateTime(Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4]), Number(m[5])),
+      timeAssumed: false,
+    };
+  }
+
   m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
   if (m) {
     return {
@@ -260,35 +274,305 @@ function compileKeywordMatchers(keywords: string[]): Array<{ kw: string; re: Reg
     }));
 }
 
+export function evaluateSlccStatus(
+  procurementMode: string,
+  abcPhp: number,
+  maxSlccPhp: number | null
+): SlccStatus {
+  if (maxSlccPhp === null || maxSlccPhp <= 0) return 'UNCONFIGURED';
+  if (!PUBLIC_BIDDING_MODES.has(procurementMode.trim().toLowerCase())) return 'EXEMPT_AMP';
+  // Under RA 9184 / RA 12009 Goods Public Bidding, SLCC must be >= 50% of ABC (ceiling = 2 * SLCC)
+  return abcPhp > maxSlccPhp * 2 ? 'NEEDS_JV' : 'ELIGIBLE';
+}
+
 export interface BrowserTriageOptions {
   preset: VerticalPreset;
   minAbcPhp: number;
   maxAbcPhp: number;
   minBusinessDaysBuffer: number;
-  asOfDate: string; // YYYY-MM-DD
+  asOfDate: string;
   historicalReplayMode: boolean;
+  maxSlccPhp?: number | null;
+  hideExceedsSlcc?: boolean;
 }
 
-interface CanonicalTenderInternal {
-  sourceSystem: string;
-  bidRefNo: string;
-  solicitationNo: string;
-  procuringEntity: string;
-  region: string;
-  province: string;
-  areaOfDelivery: string;
-  noticeTitle: string;
-  classification: string;
-  procurementMode: string;
-  procurementCategory: string;
-  abcPhp: number;
-  publishedAt: ManilaDateTime;
-  closingAt: ManilaDateTime;
-  closingTimeAssumed: boolean;
-  deliveryPeriod: string;
-  bidNoticeStatus: string;
-  lineItemCount: number;
-  itemNames: string[];
+/** Deterministic triage over validated open tenders (powers both live CSV drop-in and live rule tuning). */
+export function triageCompactOpenTenders(
+  openTenders: CompactOpenTender[],
+  baseMetrics: Pick<
+    PipelineMetrics,
+    | 'as_of_datetime_pht'
+    | 'historical_replay_mode'
+    | 'input_files'
+    | 'raw_rows_ingested'
+    | 'future_published_excluded_rows'
+    | 'quarantined_rows'
+    | 'valid_line_item_rows'
+    | 'rolled_up_line_items'
+    | 'exception_breakdown'
+  >,
+  preset: VerticalPreset,
+  rules: Pick<
+    LiveRulesConfig,
+    'minAbcPhp' | 'maxAbcPhp' | 'minBusinessDaysBuffer' | 'maxSlccPhp' | 'hideExceedsSlcc'
+  >
+): { metrics: PipelineMetrics; qualified_bids: QualifiedBid[] } {
+  const asOf = parseAsOfDateTime(baseMetrics.as_of_datetime_pht);
+  const allowedClassSet = new Set(preset.allowedClassifications.map((c) => c.toLowerCase()));
+  const targetCatSet = new Set(preset.targetCategories.map((c) => c.toLowerCase()));
+  const includeMatchers = compileKeywordMatchers(preset.includeKeywords);
+  const excludeMatchers = compileKeywordMatchers(preset.excludeKeywords);
+
+  const disqualCounts: Record<string, number> = {};
+  const incDisqual = (k: string) => {
+    disqualCounts[k] = (disqualCounts[k] ?? 0) + 1;
+  };
+  let insufficientLeadTime = 0;
+
+  const staged: Array<{ bid: QualifiedBid; sortTier: number }> = [];
+  let totalOpenAbc = 0;
+
+  const sweetMin = Math.max(rules.minAbcPhp, Math.min(preset.sweetSpotMinAbcPhp, rules.maxAbcPhp));
+  const sweetMax = Math.max(sweetMin, Math.min(preset.sweetSpotMaxAbcPhp, rules.maxAbcPhp));
+
+  for (const t of openTenders) {
+    totalOpenAbc += t.abc;
+    const { dt: closeDt } = parsePhilgepsDate(t.close, true);
+    if (!closeDt) {
+      incDisqual('EXPIRED_PAST_CLOSING');
+      continue;
+    }
+
+    const bizDays = countBusinessDaysRemaining(asOf, closeDt);
+    if (bizDays < 0) {
+      incDisqual('EXPIRED_PAST_CLOSING');
+      continue;
+    }
+
+    const slaTier: SlaTier = bizDays <= 3 ? 'CRITICAL' : bizDays <= 7 ? 'HIGH' : 'STANDARD';
+
+    if (allowedClassSet.size && !allowedClassSet.has(t.cls.toLowerCase())) {
+      incDisqual('OUT_OF_SCOPE_CLASSIFICATION');
+      continue;
+    }
+    if (t.abc < rules.minAbcPhp) {
+      incDisqual('BELOW_MIN_ABC');
+      continue;
+    }
+    if (t.abc > rules.maxAbcPhp) {
+      incDisqual('ABOVE_MAX_ABC');
+      continue;
+    }
+
+    const searchable = `${t.title} ${t.items}`.toLowerCase();
+    if (excludeMatchers.some(({ re }) => re.test(searchable))) {
+      incDisqual('EXCLUDED_KEYWORD_MATCH');
+      continue;
+    }
+
+    const categoryMatch = targetCatSet.has(t.cat.toLowerCase());
+    const matchedKws: string[] = [];
+    for (const { kw, re } of includeMatchers) {
+      if (re.test(searchable)) matchedKws.push(kw);
+    }
+    if (!categoryMatch && matchedKws.length < 2) {
+      incDisqual('NON_TARGET_VERTICAL');
+      continue;
+    }
+
+    if (bizDays < rules.minBusinessDaysBuffer) {
+      incDisqual('INSUFFICIENT_LEAD_TIME');
+      insufficientLeadTime += 1;
+      continue;
+    }
+
+    const slccStatus = evaluateSlccStatus(t.mode, t.abc, rules.maxSlccPhp);
+    if (rules.hideExceedsSlcc && slccStatus === 'NEEDS_JV') {
+      incDisqual('EXCEEDS_2X_SLCC');
+      continue;
+    }
+
+    const priorityRegionMatch = PRIORITY_REGIONS.has(t.reg.toLowerCase());
+    const peLower = t.pe.toLowerCase();
+    const priorityAgencyMatch = PRIORITY_AGENCIES.some((ag) => peLower.includes(ag));
+
+    const budgetPts = t.abc >= sweetMin && t.abc <= sweetMax ? 35 : 20;
+    const fitPts = categoryMatch
+      ? 20 + (matchedKws.length >= 2 ? 15 : matchedKws.length === 1 ? 10 : 0)
+      : 15;
+    const slaPts = slaTier === 'CRITICAL' ? 20 : slaTier === 'HIGH' ? 15 : 10;
+    const geoModePts =
+      (priorityRegionMatch ? 6 : 2) + (PREFERRED_MODES.has(t.mode.toLowerCase()) ? 4 : 0);
+    const totalScore = Math.min(100, budgetPts + fitPts + slaPts + geoModePts);
+
+    const calDays = Math.round(
+      (Date.UTC(closeDt.year, closeDt.month - 1, closeDt.day) -
+        Date.UTC(asOf.year, asOf.month - 1, asOf.day)) /
+        86_400_000
+    );
+
+    staged.push({
+      sortTier: SLA_SORT_ORDER[slaTier],
+      bid: {
+        rank: 0,
+        sla_tier: slaTier,
+        lead_score: totalScore,
+        score_breakdown: `Budget:${budgetPts} | Fit:${fitPts} | SLA:${slaPts} | Geo/Mode:${geoModePts}`,
+        business_days_remaining: bizDays,
+        calendar_days_remaining: calDays,
+        source_system: t.s,
+        bid_reference_no: t.r,
+        solicitation_no: t.sol,
+        procuring_entity: t.pe,
+        region: t.reg || 'Unspecified',
+        area_of_delivery: t.area || t.prov || t.reg || 'Unspecified',
+        notice_title: t.title,
+        classification: t.cls,
+        procurement_mode: t.mode,
+        procurement_category: t.cat,
+        abc_php: t.abc,
+        published_date_pht: t.pub,
+        closing_datetime_pht: `${closeDt.formattedDateTime}${t.eod ? ' (EOD assumed)' : ''}`,
+        delivery_period: t.del,
+        line_item_count: t.cnt,
+        matched_category: categoryMatch,
+        matched_keywords: matchedKws.slice(0, 6).join(', '),
+        priority_region_match: priorityRegionMatch,
+        priority_agency_match: priorityAgencyMatch,
+        notice_status_at_export: t.st,
+        recommended_action: SLA_ACTION[slaTier],
+        slcc_status: slccStatus,
+      },
+    });
+  }
+
+  staged.sort((a, b) => {
+    if (a.sortTier !== b.sortTier) return a.sortTier - b.sortTier;
+    if (a.bid.lead_score !== b.bid.lead_score) return b.bid.lead_score - a.bid.lead_score;
+    if (a.bid.business_days_remaining !== b.bid.business_days_remaining) {
+      return a.bid.business_days_remaining - b.bid.business_days_remaining;
+    }
+    if (a.bid.abc_php !== b.bid.abc_php) return b.bid.abc_php - a.bid.abc_php;
+    return a.bid.bid_reference_no.localeCompare(b.bid.bid_reference_no);
+  });
+
+  const qualifiedBids: QualifiedBid[] = staged.map((item, idx) => ({
+    ...item.bid,
+    rank: idx + 1,
+  }));
+
+  const slaBreakdown = {
+    CRITICAL: 0,
+    HIGH: 0,
+    STANDARD: 0,
+    EXPIRED: baseMetrics.exception_breakdown.EXPIRED_PAST_CLOSING ?? 0,
+  };
+  const slaAbc = { CRITICAL: 0, HIGH: 0, STANDARD: 0 };
+  const sourceSystemBreakdown: Record<string, number> = {};
+  const agencyMap = new Map<string, { bids: number; crit: number; abc: number }>();
+  const regionMap = new Map<string, { bids: number; abc: number }>();
+  const catMap = new Map<string, { bids: number; abc: number }>();
+
+  let qualAbc = 0;
+  for (const b of qualifiedBids) {
+    qualAbc += b.abc_php;
+    slaBreakdown[b.sla_tier] += 1;
+    slaAbc[b.sla_tier] += b.abc_php;
+    sourceSystemBreakdown[b.source_system] = (sourceSystemBreakdown[b.source_system] ?? 0) + 1;
+
+    const ag = agencyMap.get(b.procuring_entity) ?? { bids: 0, crit: 0, abc: 0 };
+    ag.bids += 1;
+    if (b.sla_tier === 'CRITICAL') ag.crit += 1;
+    ag.abc += b.abc_php;
+    agencyMap.set(b.procuring_entity, ag);
+
+    const rg = regionMap.get(b.region) ?? { bids: 0, abc: 0 };
+    rg.bids += 1;
+    rg.abc += b.abc_php;
+    regionMap.set(b.region, rg);
+
+    const ct = catMap.get(b.procurement_category) ?? { bids: 0, abc: 0 };
+    ct.bids += 1;
+    ct.abc += b.abc_php;
+    catMap.set(b.procurement_category, ct);
+  }
+
+  const uniqueOpen = openTenders.length;
+  const disqualTotal = Object.values(disqualCounts).reduce((s, v) => s + v, 0);
+  const nowPht = parseAsOfDateTime('');
+
+  const metrics: PipelineMetrics = {
+    run_timestamp_pht: nowPht.formattedDateTime,
+    as_of_datetime_pht: asOf.formattedDateTime,
+    historical_replay_mode: baseMetrics.historical_replay_mode,
+    supplier_vertical: preset.vertical,
+    input_files: baseMetrics.input_files,
+    raw_rows_ingested: baseMetrics.raw_rows_ingested,
+    future_published_excluded_rows: baseMetrics.future_published_excluded_rows,
+    quarantined_rows: baseMetrics.quarantined_rows,
+    valid_line_item_rows: baseMetrics.valid_line_item_rows,
+    unique_open_tenders: uniqueOpen,
+    rolled_up_line_items: baseMetrics.rolled_up_line_items,
+    qualified_tenders: qualifiedBids.length,
+    disqualified_tenders: disqualTotal,
+    insufficient_lead_time_tenders: insufficientLeadTime,
+    qualification_rate_pct: uniqueOpen ? Math.round((qualifiedBids.length / uniqueOpen) * 10000) / 100 : 0,
+    total_open_abc_php: Math.round(totalOpenAbc * 100) / 100,
+    qualified_pipeline_abc_php: Math.round(qualAbc * 100) / 100,
+    sla_breakdown: slaBreakdown,
+    sla_abc_breakdown: {
+      CRITICAL: Math.round(slaAbc.CRITICAL * 100) / 100,
+      HIGH: Math.round(slaAbc.HIGH * 100) / 100,
+      STANDARD: Math.round(slaAbc.STANDARD * 100) / 100,
+    },
+    exception_breakdown: baseMetrics.exception_breakdown,
+    disqualification_breakdown: Object.fromEntries(
+      Object.entries(disqualCounts).sort((a, b) => b[1] - a[1])
+    ),
+    source_system_breakdown: sourceSystemBreakdown,
+    top_agencies: [...agencyMap.entries()]
+      .map(([agency, v]) => ({
+        agency,
+        qualified_bids: v.bids,
+        critical_bids: v.crit,
+        total_abc_php: Math.round(v.abc * 100) / 100,
+      }))
+      .sort((a, b) => b.total_abc_php - a.total_abc_php || b.qualified_bids - a.qualified_bids)
+      .slice(0, 8),
+    region_breakdown: [...regionMap.entries()]
+      .map(([region, v]) => ({
+        region,
+        qualified_bids: v.bids,
+        total_abc_php: Math.round(v.abc * 100) / 100,
+      }))
+      .sort((a, b) => b.qualified_bids - a.qualified_bids || b.total_abc_php - a.total_abc_php),
+    category_breakdown: [...catMap.entries()]
+      .map(([category, v]) => ({
+        category,
+        qualified_bids: v.bids,
+        total_abc_php: Math.round(v.abc * 100) / 100,
+      }))
+      .sort((a, b) => b.qualified_bids - a.qualified_bids || b.total_abc_php - a.total_abc_php)
+      .slice(0, 8),
+  };
+
+  return { metrics, qualified_bids: qualifiedBids };
+}
+
+export function reTriageBundle(bundle: TriageBundle, rules: LiveRulesConfig): TriageBundle {
+  if (!bundle.open_tenders || bundle.open_tenders.length === 0) return bundle;
+  const preset = VERTICAL_PRESETS.find((p) => p.id === rules.presetId) ?? VERTICAL_PRESETS[0];
+  const { metrics, qualified_bids } = triageCompactOpenTenders(
+    bundle.open_tenders,
+    bundle.metrics,
+    preset,
+    rules
+  );
+  return {
+    ...bundle,
+    metrics,
+    qualified_bids,
+  };
 }
 
 function parseCsvFile(file: File): Promise<string[][]> {
@@ -312,7 +596,7 @@ export async function runBrowserTriage(
 
   const asOf = parseAsOfDateTime(options.asOfDate);
   const exceptions: ExceptionRecord[] = [];
-  const tendersByKey = new Map<string, CanonicalTenderInternal>();
+  const tendersByKey = new Map<string, CompactOpenTender & { closeEpochMs: number; itemNames: string[] }>();
   const seenLineKeys = new Set<string>();
 
   let rawRowsIngested = 0;
@@ -329,7 +613,6 @@ export async function runBrowserTriage(
 
     const headers = matrix[0].map((h) => h.replace(/^\uFEFF/, '').trim());
     const colMap = new Map<string, number>();
-    // First-index lookup preserves mPhilGEPS column 21 ('Item/Lot Name') over duplicate column 30
     headers.forEach((h, idx) => {
       if (!colMap.has(h)) colMap.set(h, idx);
     });
@@ -395,7 +678,6 @@ export async function runBrowserTriage(
         });
       };
 
-      // 1. Bid Reference No.
       const refNo = cleanText(refRaw);
       const isZeroRef = /^\d+$/.test(refNo) && Number(refNo) === 0;
       if (!refNo || isZeroRef || !VALID_REF_RE.test(refNo)) {
@@ -406,7 +688,6 @@ export async function runBrowserTriage(
         continue;
       }
 
-      // 2. Required fields
       const pe = cleanText(peRaw);
       const title = cleanText(titleRaw);
       if (!pe || !title) {
@@ -414,7 +695,6 @@ export async function runBrowserTriage(
         continue;
       }
 
-      // 3. Published Date
       const { dt: pubDt } = parsePhilgepsDate(pubRaw, false);
       if (!pubDt) {
         pushException(
@@ -424,7 +704,6 @@ export async function runBrowserTriage(
         continue;
       }
 
-      // 4. Closing Date
       const { dt: closeDt, timeAssumed } = parsePhilgepsDate(closeRaw, true);
       if (!closeDt) {
         pushException(
@@ -434,7 +713,6 @@ export async function runBrowserTriage(
         continue;
       }
 
-      // 5. Chronological sanity
       if (closeDt.epochMs < pubDt.epochMs) {
         pushException(
           'CLOSING_BEFORE_PUBLISHED',
@@ -443,7 +721,6 @@ export async function runBrowserTriage(
         continue;
       }
 
-      // 6. ABC validation
       const abcPhp = parseAbcPhp(abcRaw);
       if (abcPhp === null || abcPhp <= 0) {
         pushException(
@@ -453,13 +730,11 @@ export async function runBrowserTriage(
         continue;
       }
 
-      // 7. Historical archive scope guard
       if (pubDt.epochMs > asOf.epochMs) {
         futurePublishedExcluded += 1;
         continue;
       }
 
-      // 8. Notice status governance
       const statusClean = cleanText(statusRaw);
       const statusLower = statusClean.toLowerCase();
       if (CANCELLED_OR_FAILED.has(statusLower)) {
@@ -477,7 +752,6 @@ export async function runBrowserTriage(
         continue;
       }
 
-      // 9. Deadline check
       if (closeDt.epochMs < asOf.epochMs) {
         pushException(
           'EXPIRED_PAST_CLOSING',
@@ -486,7 +760,6 @@ export async function runBrowserTriage(
         continue;
       }
 
-      // 10. Deduplication & line-item rollup
       const lineNo = cleanText(cell(row, 'Line Item No')).toLowerCase();
       const itemCode = cleanText(cell(row, 'Item Code')).toLowerCase();
       const itemNameClean = cleanText(cell(row, 'Item Name', 'Item/Lot Name'));
@@ -514,8 +787,8 @@ export async function runBrowserTriage(
       const tenderKey = `${sourceSystem}||${refNo}`;
       const existing = tendersByKey.get(tenderKey);
       if (existing) {
-        const abcConflict = Math.abs(existing.abcPhp - abcPhp) > 0.01;
-        const closeConflict = existing.closingAt.epochMs !== closeDt.epochMs;
+        const abcConflict = Math.abs(existing.abc - abcPhp) > 0.01;
+        const closeConflict = existing.closeEpochMs !== closeDt.epochMs;
         if (abcConflict || closeConflict) {
           pushException(
             'CONFLICTING_TENDER_METADATA',
@@ -524,7 +797,7 @@ export async function runBrowserTriage(
           continue;
         }
         seenLineKeys.add(lineKey);
-        existing.lineItemCount += 1;
+        existing.cnt += 1;
         if (itemNameClean && !existing.itemNames.includes(itemNameClean)) {
           existing.itemNames.push(itemNameClean);
         }
@@ -535,273 +808,93 @@ export async function runBrowserTriage(
 
       seenLineKeys.add(lineKey);
       tendersByKey.set(tenderKey, {
-        sourceSystem,
-        bidRefNo: refNo,
-        solicitationNo: cleanText(cell(row, 'Solicitation No.')),
-        procuringEntity: pe,
-        region: normalizeRegion(cell(row, 'Region')),
-        province: cleanText(cell(row, 'Province')),
-        areaOfDelivery: cleanText(cell(row, 'Area of Delivery/Project Location')),
-        noticeTitle: title,
-        classification: cleanText(cell(row, 'Classification')),
-        procurementMode: cleanText(cell(row, 'Procurement Mode')),
-        procurementCategory: cleanText(cell(row, 'Procurement Category')),
-        abcPhp,
-        publishedAt: pubDt,
-        closingAt: closeDt,
-        closingTimeAssumed: timeAssumed,
-        deliveryPeriod: cleanText(cell(row, 'Delivery Period', 'Delivery Period/Contract Duration')),
-        bidNoticeStatus: statusClean,
-        lineItemCount: 1,
+        s: sourceSystem,
+        r: refNo,
+        sol: cleanText(cell(row, 'Solicitation No.')),
+        pe,
+        reg: normalizeRegion(cell(row, 'Region')),
+        prov: cleanText(cell(row, 'Province')),
+        area: cleanText(cell(row, 'Area of Delivery/Project Location')),
+        title,
+        cls: cleanText(cell(row, 'Classification')),
+        mode: cleanText(cell(row, 'Procurement Mode')),
+        cat: cleanText(cell(row, 'Procurement Category')),
+        abc: abcPhp,
+        pub: pubDt.isoDate,
+        close: `${closeDt.isoDate} ${pad2(closeDt.hour)}:${pad2(closeDt.minute)}`,
+        eod: timeAssumed,
+        del: cleanText(cell(row, 'Delivery Period', 'Delivery Period/Contract Duration')),
+        st: statusClean,
+        cnt: 1,
+        items: '',
+        closeEpochMs: closeDt.epochMs,
         itemNames: itemNameClean ? [itemNameClean] : [],
       });
       validLineItemRows += 1;
     }
   }
 
-  // Deterministic Triage & Lead Scoring
-  const { preset } = options;
-  const allowedClassSet = new Set(preset.allowedClassifications.map((c) => c.toLowerCase()));
-  const targetCatSet = new Set(preset.targetCategories.map((c) => c.toLowerCase()));
-  const includeMatchers = compileKeywordMatchers(preset.includeKeywords);
-  const excludeMatchers = compileKeywordMatchers(preset.excludeKeywords);
-
-  const disqualCounts: Record<string, number> = {};
-  const incDisqual = (k: string) => {
-    disqualCounts[k] = (disqualCounts[k] ?? 0) + 1;
-  };
-  let insufficientLeadTime = 0;
-
-  const staged: Array<{ bid: QualifiedBid; sortTier: number }> = [];
-  let totalOpenAbc = 0;
-
-  for (const t of tendersByKey.values()) {
-    totalOpenAbc += t.abcPhp;
-    const bizDays = countBusinessDaysRemaining(asOf, t.closingAt);
-    if (bizDays < 0) {
-      incDisqual('EXPIRED_PAST_CLOSING');
-      continue;
-    }
-
-    const slaTier: SlaTier = bizDays <= 3 ? 'CRITICAL' : bizDays <= 7 ? 'HIGH' : 'STANDARD';
-
-    if (allowedClassSet.size && !allowedClassSet.has(t.classification.toLowerCase())) {
-      incDisqual('OUT_OF_SCOPE_CLASSIFICATION');
-      continue;
-    }
-    if (t.abcPhp < options.minAbcPhp) {
-      incDisqual('BELOW_MIN_ABC');
-      continue;
-    }
-    if (t.abcPhp > options.maxAbcPhp) {
-      incDisqual('ABOVE_MAX_ABC');
-      continue;
-    }
-
-    const itemsSummary =
+  const openTenders: CompactOpenTender[] = Array.from(tendersByKey.values()).map((t) => ({
+    s: t.s,
+    r: t.r,
+    sol: t.sol,
+    pe: t.pe,
+    reg: t.reg,
+    prov: t.prov,
+    area: t.area,
+    title: t.title,
+    cls: t.cls,
+    mode: t.mode,
+    cat: t.cat,
+    abc: t.abc,
+    pub: t.pub,
+    close: t.close,
+    eod: t.eod,
+    del: t.del,
+    st: t.st,
+    cnt: t.cnt,
+    items:
       t.itemNames.length > 6
         ? `${t.itemNames.slice(0, 6).join('; ')} (+${t.itemNames.length - 6} more)`
-        : t.itemNames.join('; ');
-    const searchable = `${t.noticeTitle} ${itemsSummary}`.toLowerCase();
-
-    if (excludeMatchers.some(({ re }) => re.test(searchable))) {
-      incDisqual('EXCLUDED_KEYWORD_MATCH');
-      continue;
-    }
-
-    const categoryMatch = targetCatSet.has(t.procurementCategory.toLowerCase());
-    const matchedKws: string[] = [];
-    for (const { kw, re } of includeMatchers) {
-      if (re.test(searchable)) matchedKws.push(kw);
-    }
-    if (!categoryMatch && matchedKws.length < 2) {
-      incDisqual('NON_TARGET_VERTICAL');
-      continue;
-    }
-
-    if (bizDays < options.minBusinessDaysBuffer) {
-      incDisqual('INSUFFICIENT_LEAD_TIME');
-      insufficientLeadTime += 1;
-      continue;
-    }
-
-    const priorityRegionMatch = PRIORITY_REGIONS.has(t.region.toLowerCase());
-    const peLower = t.procuringEntity.toLowerCase();
-    const priorityAgencyMatch = PRIORITY_AGENCIES.some((ag) => peLower.includes(ag));
-
-    const budgetPts =
-      t.abcPhp >= preset.sweetSpotMinAbcPhp && t.abcPhp <= preset.sweetSpotMaxAbcPhp ? 35 : 20;
-    const fitPts = categoryMatch
-      ? 20 + (matchedKws.length >= 2 ? 15 : matchedKws.length === 1 ? 10 : 0)
-      : 15;
-    const slaPts = slaTier === 'CRITICAL' ? 20 : slaTier === 'HIGH' ? 15 : 10;
-    const geoModePts =
-      (priorityRegionMatch ? 6 : 2) + (PREFERRED_MODES.has(t.procurementMode.toLowerCase()) ? 4 : 0);
-    const totalScore = Math.min(100, budgetPts + fitPts + slaPts + geoModePts);
-
-    const calDays = Math.round(
-      (Date.UTC(t.closingAt.year, t.closingAt.month - 1, t.closingAt.day) -
-        Date.UTC(asOf.year, asOf.month - 1, asOf.day)) /
-        86_400_000
-    );
-
-    staged.push({
-      sortTier: SLA_SORT_ORDER[slaTier],
-      bid: {
-        rank: 0,
-        sla_tier: slaTier,
-        lead_score: totalScore,
-        score_breakdown: `Budget:${budgetPts} | Fit:${fitPts} | SLA:${slaPts} | Geo/Mode:${geoModePts}`,
-        business_days_remaining: bizDays,
-        calendar_days_remaining: calDays,
-        source_system: t.sourceSystem,
-        bid_reference_no: t.bidRefNo,
-        solicitation_no: t.solicitationNo,
-        procuring_entity: t.procuringEntity,
-        region: t.region || 'Unspecified',
-        area_of_delivery: t.areaOfDelivery || t.province || t.region || 'Unspecified',
-        notice_title: t.noticeTitle,
-        classification: t.classification,
-        procurement_mode: t.procurementMode,
-        procurement_category: t.procurementCategory,
-        abc_php: t.abcPhp,
-        published_date_pht: t.publishedAt.isoDate,
-        closing_datetime_pht: `${t.closingAt.formattedDateTime}${t.closingTimeAssumed ? ' (EOD assumed)' : ''}`,
-        delivery_period: t.deliveryPeriod,
-        line_item_count: t.lineItemCount,
-        matched_category: categoryMatch,
-        matched_keywords: matchedKws.slice(0, 6).join(', '),
-        priority_region_match: priorityRegionMatch,
-        priority_agency_match: priorityAgencyMatch,
-        notice_status_at_export: t.bidNoticeStatus,
-        recommended_action: SLA_ACTION[slaTier],
-      },
-    });
-  }
-
-  staged.sort((a, b) => {
-    if (a.sortTier !== b.sortTier) return a.sortTier - b.sortTier;
-    if (a.bid.lead_score !== b.bid.lead_score) return b.bid.lead_score - a.bid.lead_score;
-    if (a.bid.business_days_remaining !== b.bid.business_days_remaining) {
-      return a.bid.business_days_remaining - b.bid.business_days_remaining;
-    }
-    if (a.bid.abc_php !== b.bid.abc_php) return b.bid.abc_php - a.bid.abc_php;
-    return a.bid.bid_reference_no.localeCompare(b.bid.bid_reference_no);
-  });
-
-  const qualifiedBids: QualifiedBid[] = staged.map((item, idx) => ({
-    ...item.bid,
-    rank: idx + 1,
+        : t.itemNames.join('; '),
   }));
 
-  // Aggregate metrics
   const exceptionBreakdown: Record<string, number> = {};
   for (const e of exceptions) {
     exceptionBreakdown[e.exception_code] = (exceptionBreakdown[e.exception_code] ?? 0) + 1;
   }
 
-  const slaBreakdown = {
-    CRITICAL: 0,
-    HIGH: 0,
-    STANDARD: 0,
-    EXPIRED: exceptionBreakdown.EXPIRED_PAST_CLOSING ?? 0,
-  };
-  const slaAbc = { CRITICAL: 0, HIGH: 0, STANDARD: 0 };
-  const sourceSystemBreakdown: Record<string, number> = {};
-  const agencyMap = new Map<string, { bids: number; crit: number; abc: number }>();
-  const regionMap = new Map<string, { bids: number; abc: number }>();
-  const catMap = new Map<string, { bids: number; abc: number }>();
-
-  let qualAbc = 0;
-  for (const b of qualifiedBids) {
-    qualAbc += b.abc_php;
-    slaBreakdown[b.sla_tier] += 1;
-    slaAbc[b.sla_tier] += b.abc_php;
-    sourceSystemBreakdown[b.source_system] = (sourceSystemBreakdown[b.source_system] ?? 0) + 1;
-
-    const ag = agencyMap.get(b.procuring_entity) ?? { bids: 0, crit: 0, abc: 0 };
-    ag.bids += 1;
-    if (b.sla_tier === 'CRITICAL') ag.crit += 1;
-    ag.abc += b.abc_php;
-    agencyMap.set(b.procuring_entity, ag);
-
-    const rg = regionMap.get(b.region) ?? { bids: 0, abc: 0 };
-    rg.bids += 1;
-    rg.abc += b.abc_php;
-    regionMap.set(b.region, rg);
-
-    const ct = catMap.get(b.procurement_category) ?? { bids: 0, abc: 0 };
-    ct.bids += 1;
-    ct.abc += b.abc_php;
-    catMap.set(b.procurement_category, ct);
-  }
-
-  const uniqueOpen = tendersByKey.size;
-  const disqualTotal = Object.values(disqualCounts).reduce((s, v) => s + v, 0);
-
-  const nowPht = parseAsOfDateTime('');
-  const metrics: PipelineMetrics = {
-    run_timestamp_pht: nowPht.formattedDateTime,
-    as_of_datetime_pht: asOf.formattedDateTime,
-    historical_replay_mode: options.historicalReplayMode,
-    supplier_vertical: preset.vertical,
-    input_files: inputFileNames,
-    raw_rows_ingested: rawRowsIngested,
-    future_published_excluded_rows: futurePublishedExcluded,
-    quarantined_rows: exceptions.length,
-    valid_line_item_rows: validLineItemRows,
-    unique_open_tenders: uniqueOpen,
-    rolled_up_line_items: rolledUpLineItems,
-    qualified_tenders: qualifiedBids.length,
-    disqualified_tenders: disqualTotal,
-    insufficient_lead_time_tenders: insufficientLeadTime,
-    qualification_rate_pct: uniqueOpen ? Math.round((qualifiedBids.length / uniqueOpen) * 10000) / 100 : 0,
-    total_open_abc_php: Math.round(totalOpenAbc * 100) / 100,
-    qualified_pipeline_abc_php: Math.round(qualAbc * 100) / 100,
-    sla_breakdown: slaBreakdown,
-    sla_abc_breakdown: {
-      CRITICAL: Math.round(slaAbc.CRITICAL * 100) / 100,
-      HIGH: Math.round(slaAbc.HIGH * 100) / 100,
-      STANDARD: Math.round(slaAbc.STANDARD * 100) / 100,
+  const { metrics, qualified_bids } = triageCompactOpenTenders(
+    openTenders,
+    {
+      as_of_datetime_pht: asOf.formattedDateTime,
+      historical_replay_mode: options.historicalReplayMode,
+      input_files: inputFileNames,
+      raw_rows_ingested: rawRowsIngested,
+      future_published_excluded_rows: futurePublishedExcluded,
+      quarantined_rows: exceptions.length,
+      valid_line_item_rows: validLineItemRows,
+      rolled_up_line_items: rolledUpLineItems,
+      exception_breakdown: Object.fromEntries(
+        Object.entries(exceptionBreakdown).sort((a, b) => b[1] - a[1])
+      ),
     },
-    exception_breakdown: Object.fromEntries(
-      Object.entries(exceptionBreakdown).sort((a, b) => b[1] - a[1])
-    ),
-    disqualification_breakdown: Object.fromEntries(
-      Object.entries(disqualCounts).sort((a, b) => b[1] - a[1])
-    ),
-    source_system_breakdown: sourceSystemBreakdown,
-    top_agencies: [...agencyMap.entries()]
-      .map(([agency, v]) => ({
-        agency,
-        qualified_bids: v.bids,
-        critical_bids: v.crit,
-        total_abc_php: Math.round(v.abc * 100) / 100,
-      }))
-      .sort((a, b) => b.total_abc_php - a.total_abc_php || b.qualified_bids - a.qualified_bids)
-      .slice(0, 8),
-    region_breakdown: [...regionMap.entries()]
-      .map(([region, v]) => ({
-        region,
-        qualified_bids: v.bids,
-        total_abc_php: Math.round(v.abc * 100) / 100,
-      }))
-      .sort((a, b) => b.qualified_bids - a.qualified_bids || b.total_abc_php - a.total_abc_php),
-    category_breakdown: [...catMap.entries()]
-      .map(([category, v]) => ({
-        category,
-        qualified_bids: v.bids,
-        total_abc_php: Math.round(v.abc * 100) / 100,
-      }))
-      .sort((a, b) => b.qualified_bids - a.qualified_bids || b.total_abc_php - a.total_abc_php)
-      .slice(0, 8),
-  };
+    options.preset,
+    {
+      minAbcPhp: options.minAbcPhp,
+      maxAbcPhp: options.maxAbcPhp,
+      minBusinessDaysBuffer: options.minBusinessDaysBuffer,
+      maxSlccPhp: options.maxSlccPhp ?? null,
+      hideExceedsSlcc: options.hideExceedsSlcc ?? false,
+    }
+  );
 
   return {
     bundle_source: `Browser-Triage Run (${inputFileNames.join(', ')})`,
     is_custom_upload: true,
     metrics,
-    qualified_bids: qualifiedBids,
+    qualified_bids,
+    open_tenders: openTenders,
     exceptions_preview: exceptions.slice(0, 300),
     exceptions_total_count: exceptions.length,
     all_exceptions: exceptions,

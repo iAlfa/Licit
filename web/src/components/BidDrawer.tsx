@@ -1,10 +1,23 @@
-import { useEffect } from 'react';
-import { X } from 'lucide-react';
-import type { QualifiedBid } from '../types';
+import { useEffect, useState } from 'react';
+import { Calendar, Check, Copy, FileSpreadsheet, Printer, X } from 'lucide-react';
+import type { DealChecklist, DealStage, DealWorkflowState, QualifiedBid } from '../types';
 import { formatPhp } from '../lib/presets';
+import {
+  CHECKLIST_ITEMS,
+  DEAL_STAGES,
+  NO_BID_REASONS,
+  bidKey,
+  checklistProgress,
+  defaultDealState,
+  downloadBidCalendarInvite,
+  exportCrmReadyCsv,
+  formatSalesBrief,
+} from '../lib/workflow';
 
 interface BidDrawerProps {
   bid: QualifiedBid | null;
+  dealState: DealWorkflowState | null;
+  onUpdateDeal: (key: string, patch: Partial<DealWorkflowState>) => void;
   onClose: () => void;
 }
 
@@ -25,7 +38,9 @@ function parseScoreBreakdown(breakdown: string): Array<{ label: string; score: n
   });
 }
 
-export function BidDrawer({ bid, onClose }: BidDrawerProps) {
+export function BidDrawer({ bid, dealState, onUpdateDeal, onClose }: BidDrawerProps) {
+  const [copiedBrief, setCopiedBrief] = useState(false);
+
   useEffect(() => {
     if (!bid) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -37,7 +52,30 @@ export function BidDrawer({ bid, onClose }: BidDrawerProps) {
 
   if (!bid) return null;
 
+  const key = bidKey(bid);
+  const state = dealState ?? defaultDealState();
+  const progress = checklistProgress(state.checklist);
   const breakdownItems = parseScoreBreakdown(bid.score_breakdown);
+
+  const handleToggleChecklist = (field: keyof DealChecklist) => {
+    onUpdateDeal(key, {
+      checklist: {
+        ...state.checklist,
+        [field]: !state.checklist[field],
+      },
+    });
+  };
+
+  const handleCopyBrief = async () => {
+    const text = formatSalesBrief(bid, state);
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedBrief(true);
+      setTimeout(() => setCopiedBrief(false), 1800);
+    } catch {
+      // Clipboard fallback
+    }
+  };
 
   return (
     <div
@@ -50,7 +88,7 @@ export function BidDrawer({ bid, onClose }: BidDrawerProps) {
       <aside className="drawer" onClick={(e) => e.stopPropagation()}>
         <div className="drawer-head">
           <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <span className={`countdown-chip countdown-${bid.sla_tier}`}>
                 <span className={`sla-dot dot-${bid.sla_tier.toLowerCase()}`} />
                 {bid.business_days_remaining}d left
@@ -59,6 +97,15 @@ export function BidDrawer({ bid, onClose }: BidDrawerProps) {
               <span className="cell-meta" style={{ marginTop: 0 }}>
                 {bid.source_system}
               </span>
+              {bid.slcc_status && bid.slcc_status !== 'UNCONFIGURED' ? (
+                <span className={`slcc-chip slcc-${bid.slcc_status}`} style={{ marginTop: 0 }}>
+                  {bid.slcc_status === 'ELIGIBLE'
+                    ? 'SLCC Eligible'
+                    : bid.slcc_status === 'NEEDS_JV'
+                      ? 'Exceeds 2× SLCC (JV)'
+                      : 'AMP · SLCC N/A'}
+                </span>
+              ) : null}
             </div>
             <h2 id="drawer-bid-title" className="drawer-title">
               {bid.notice_title}
@@ -75,11 +122,167 @@ export function BidDrawer({ bid, onClose }: BidDrawerProps) {
         </div>
 
         <div className="drawer-body">
-          <div className="drawer-callout">
-            <div className="drawer-callout-label">Recommended action · Rank #{bid.rank}</div>
-            <div>{bid.recommended_action}</div>
+          {/* 1-Click Workflow Handoff Bridges */}
+          <div className="handoff-row" aria-label="Workflow handoff actions">
+            <button
+              id="drawer-ics-btn"
+              type="button"
+              className="handoff-btn"
+              onClick={() => downloadBidCalendarInvite(bid)}
+              title="Download 48h advance deadline reminder (.ics)"
+            >
+              <Calendar size={16} strokeWidth={1.5} />
+              <span>Calendar .ics</span>
+            </button>
+            <button
+              id="drawer-copy-brief-btn"
+              type="button"
+              className="handoff-btn"
+              onClick={handleCopyBrief}
+              title="Copy formatted brief for Slack, Teams, or Email"
+            >
+              {copiedBrief ? (
+                <Check size={16} strokeWidth={1.5} style={{ color: 'var(--sla-standard)' }} />
+              ) : (
+                <Copy size={16} strokeWidth={1.5} />
+              )}
+              <span>{copiedBrief ? 'Copied' : 'Copy brief'}</span>
+            </button>
+            <button
+              id="drawer-crm-csv-btn"
+              type="button"
+              className="handoff-btn"
+              onClick={() => exportCrmReadyCsv([bid], { [key]: state }, `philgeps_${bid.bid_reference_no}_crm.csv`)}
+              title="Export CRM-mapped deal row"
+            >
+              <FileSpreadsheet size={16} strokeWidth={1.5} />
+              <span>CRM CSV</span>
+            </button>
+            <button
+              id="drawer-print-btn"
+              type="button"
+              className="handoff-btn"
+              onClick={() => window.print()}
+              title="Print 1-page Bid/No-Bid approval sheet"
+            >
+              <Printer size={16} strokeWidth={1.5} />
+              <span>Print sign-off</span>
+            </button>
           </div>
 
+          {/* Bid / No-Bid Sales Decision & Assignment */}
+          <section className="drawer-section" aria-label="Deal decision and ownership">
+            <div className="panel-head" style={{ marginBottom: 0 }}>
+              <span className="panel-title">Sales decision &amp; ownership</span>
+              <span className="cell-meta" style={{ marginTop: 0 }}>
+                Saved automatically in browser
+              </span>
+            </div>
+
+            <div className="form-grid">
+              <div className="field">
+                <label htmlFor="drawer-stage-select">Stage</label>
+                <select
+                  id="drawer-stage-select"
+                  className="select"
+                  value={state.stage}
+                  onChange={(e) => {
+                    const nextStage = e.target.value as DealStage;
+                    onUpdateDeal(key, {
+                      stage: nextStage,
+                      noBidReason: nextStage === 'No-Bid' ? state.noBidReason : '',
+                    });
+                  }}
+                >
+                  {DEAL_STAGES.map((st) => (
+                    <option key={st} value={st}>
+                      {st}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="field">
+                <label htmlFor="drawer-owner-input">Deal owner</label>
+                <input
+                  id="drawer-owner-input"
+                  type="text"
+                  className="input"
+                  placeholder="Initials or name"
+                  value={state.owner}
+                  onChange={(e) => onUpdateDeal(key, { owner: e.target.value })}
+                />
+              </div>
+
+              {state.stage === 'No-Bid' ? (
+                <div className="field full">
+                  <label htmlFor="drawer-nobid-reason">No-Bid reason</label>
+                  <select
+                    id="drawer-nobid-reason"
+                    className="select"
+                    value={state.noBidReason}
+                    onChange={(e) => onUpdateDeal(key, { noBidReason: e.target.value })}
+                  >
+                    <option value="">Select reason</option>
+                    {NO_BID_REASONS.map((r) => (
+                      <option key={r} value={r}>
+                        {r}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : null}
+
+              <div className="field full">
+                <label htmlFor="drawer-notes-input">Internal deal notes</label>
+                <textarea
+                  id="drawer-notes-input"
+                  className="textarea"
+                  placeholder="Distributor quote status, BAC pre-bid notes, margin check"
+                  value={state.notes}
+                  onChange={(e) => onUpdateDeal(key, { notes: e.target.value })}
+                />
+              </div>
+            </div>
+          </section>
+
+          {/* RA 9184 / RA 12009 Bid Readiness Checklist */}
+          <section className="drawer-section" aria-label="RA 9184 bid readiness checklist">
+            <div className="panel-head" style={{ marginBottom: 0 }}>
+              <span className="panel-title">RA 9184 / 12009 bid readiness</span>
+              <span className="mono" style={{ fontSize: 12, color: 'var(--ink-secondary)' }}>
+                {progress.done}/{progress.total} ready ({progress.pct}%)
+              </span>
+            </div>
+            <div className="chart-track">
+              <div
+                className="chart-fill"
+                style={{
+                  width: `${progress.pct}%`,
+                  background: progress.pct === 100 ? 'var(--sla-standard)' : 'var(--accent)',
+                }}
+              />
+            </div>
+            <div className="checklist-list">
+              {CHECKLIST_ITEMS.map((item) => (
+                <label key={item.key} className="checklist-item">
+                  <input
+                    type="checkbox"
+                    checked={state.checklist[item.key]}
+                    onChange={() => handleToggleChecklist(item.key)}
+                  />
+                  <div>
+                    <div style={{ fontWeight: 500, color: 'var(--ink-primary)' }}>{item.label}</div>
+                    <div className="cell-meta" style={{ marginTop: 2 }}>
+                      {item.hint}
+                    </div>
+                  </div>
+                </label>
+              ))}
+            </div>
+          </section>
+
+          {/* Tender Financials & Score */}
           <div className="meta-grid">
             <div className="meta-box">
               <div className="meta-box-label">Approved budget (ABC)</div>
@@ -125,7 +328,7 @@ export function BidDrawer({ bid, onClose }: BidDrawerProps) {
                     className="chart-fill"
                     style={{
                       width: `${Math.min(100, (item.score / item.max) * 100)}%`,
-                      background: idx === 0 ? 'var(--accent)' : '#737373',
+                      background: idx === 0 ? 'var(--accent)' : 'var(--bar-muted)',
                     }}
                   />
                 </div>
