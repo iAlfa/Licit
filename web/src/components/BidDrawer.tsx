@@ -48,84 +48,84 @@ export function BidDrawer({ bid, onClose }: BidDrawerProps) {
       onClick={onClose}
     >
       <aside className="drawer" onClick={(e) => e.stopPropagation()}>
-        <div className="drawer-header">
+        <div className="drawer-head">
           <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
-              <span className={`sla-pill sla-${bid.sla_tier}`}>{bid.sla_tier}</span>
-              <span className="code-chip">Ref #{bid.bid_reference_no}</span>
-              <span className="cell-secondary" style={{ marginTop: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+              <span className={`countdown-chip countdown-${bid.sla_tier}`}>
+                <span className={`sla-dot dot-${bid.sla_tier.toLowerCase()}`} />
+                {bid.business_days_remaining}d left
+              </span>
+              <span className="ref-code">#{bid.bid_reference_no}</span>
+              <span className="cell-meta" style={{ marginTop: 0 }}>
                 {bid.source_system}
               </span>
             </div>
-            <h2 id="drawer-bid-title" style={{ fontSize: 16, fontWeight: 700, lineHeight: 1.35 }}>
+            <h2 id="drawer-bid-title" className="drawer-title">
               {bid.notice_title}
             </h2>
           </div>
           <button
             type="button"
-            className="btn btn-ghost btn-sm"
+            className="btn btn-quiet"
             onClick={onClose}
-            aria-label="Close bid detail drawer"
+            aria-label="Close bid details"
           >
-            <X size={18} />
+            <X size={16} strokeWidth={1.5} />
           </button>
         </div>
 
         <div className="drawer-body">
-          <div className="action-callout">
-            <strong>Recommended Sales Action (Rank #{bid.rank})</strong>
-            {bid.recommended_action}
+          <div className="drawer-callout">
+            <div className="drawer-callout-label">Recommended action · Rank #{bid.rank}</div>
+            <div>{bid.recommended_action}</div>
           </div>
 
-          <div className="detail-grid">
-            <div className="detail-item">
-              <div className="d-lbl">Approved Budget (ABC)</div>
-              <div className="d-val num" style={{ textAlign: 'left', fontSize: 16 }}>
-                {formatPhp(bid.abc_php)}
+          <div className="meta-grid">
+            <div className="meta-box">
+              <div className="meta-box-label">Approved budget (ABC)</div>
+              <div className="meta-box-val mono">{formatPhp(bid.abc_php)}</div>
+            </div>
+            <div className="meta-box">
+              <div className="meta-box-label">Submission window</div>
+              <div className="meta-box-val">
+                {bid.business_days_remaining} business day
+                {bid.business_days_remaining === 1 ? '' : 's'}{' '}
+                <span className="cell-meta">({bid.calendar_days_remaining} calendar)</span>
               </div>
             </div>
-            <div className="detail-item">
-              <div className="d-lbl">Remaining Window (PHT)</div>
-              <div className="d-val">
-                {bid.business_days_remaining} business day{bid.business_days_remaining === 1 ? '' : 's'}{' '}
-                <span className="cell-secondary">({bid.calendar_days_remaining} cal days)</span>
-              </div>
-            </div>
-            <div className="detail-item">
-              <div className="d-lbl">Closing Deadline</div>
-              <div className="d-val mono" style={{ fontSize: 12.5 }}>
+            <div className="meta-box">
+              <div className="meta-box-label">Closing deadline</div>
+              <div className="meta-box-val mono" style={{ fontSize: 13 }}>
                 {bid.closing_datetime_pht}
               </div>
             </div>
-            <div className="detail-item">
-              <div className="d-lbl">Published Date</div>
-              <div className="d-val mono" style={{ fontSize: 12.5 }}>
+            <div className="meta-box">
+              <div className="meta-box-label">Published date</div>
+              <div className="meta-box-val mono" style={{ fontSize: 13 }}>
                 {bid.published_date_pht}
               </div>
             </div>
           </div>
 
           <div>
-            <div className="panel-header" style={{ marginBottom: 10, paddingBottom: 8 }}>
-              <span className="panel-title">Deterministic Lead Score</span>
-              <span className="mono" style={{ fontWeight: 800, fontSize: 15 }}>
+            <div className="panel-head" style={{ marginBottom: 8 }}>
+              <span className="panel-title">Score breakdown</span>
+              <span className="mono" style={{ fontSize: 14, fontWeight: 500 }}>
                 {bid.lead_score} / 100
               </span>
             </div>
-            {breakdownItems.map((item) => (
-              <div className="bar-row" key={item.label}>
-                <div className="bar-meta">
-                  <span className="bar-label">{item.label}</span>
-                  <span className="bar-value">
-                    <strong>{item.score}</strong> / {item.max} pts
-                  </span>
-                </div>
-                <div className="bar-track">
+            {breakdownItems.map((item, idx) => (
+              <div className="chart-row" key={item.label}>
+                <span className="chart-row-label">{item.label}</span>
+                <span className="chart-row-val">
+                  {item.score} / {item.max}
+                </span>
+                <div className="chart-track">
                   <div
-                    className="bar-fill"
+                    className="chart-fill"
                     style={{
                       width: `${Math.min(100, (item.score / item.max) * 100)}%`,
-                      background: 'var(--brand-primary)',
+                      background: idx === 0 ? 'var(--accent)' : '#737373',
                     }}
                   />
                 </div>
@@ -133,35 +133,34 @@ export function BidDrawer({ bid, onClose }: BidDrawerProps) {
             ))}
           </div>
 
-          <div className="detail-grid">
-            <div className="detail-item" style={{ gridColumn: '1 / -1' }}>
-              <div className="d-lbl">Procuring Entity</div>
-              <div className="d-val">{bid.procuring_entity}</div>
+          <div className="meta-grid">
+            <div className="meta-box" style={{ gridColumn: '1 / -1' }}>
+              <div className="meta-box-label">Procuring entity</div>
+              <div className="meta-box-val">{bid.procuring_entity}</div>
             </div>
-            <div className="detail-item">
-              <div className="d-lbl">Region / Delivery Area</div>
-              <div className="d-val">
+            <div className="meta-box">
+              <div className="meta-box-label">Region &amp; delivery</div>
+              <div className="meta-box-val">
                 {bid.region}
                 {bid.area_of_delivery && bid.area_of_delivery !== bid.region
-                  ? ` — ${bid.area_of_delivery}`
+                  ? ` · ${bid.area_of_delivery}`
                   : ''}
               </div>
             </div>
-            <div className="detail-item">
-              <div className="d-lbl">Procurement Mode</div>
-              <div className="d-val">{bid.procurement_mode}</div>
+            <div className="meta-box">
+              <div className="meta-box-label">Procurement mode</div>
+              <div className="meta-box-val">{bid.procurement_mode}</div>
             </div>
-            <div className="detail-item">
-              <div className="d-lbl">Category &amp; Line Items</div>
-              <div className="d-val">
-                {bid.procurement_category} ({bid.line_item_count} item
-                {bid.line_item_count === 1 ? '' : 's'})
+            <div className="meta-box">
+              <div className="meta-box-label">Category &amp; line items</div>
+              <div className="meta-box-val">
+                {bid.procurement_category} ({bid.line_item_count})
               </div>
             </div>
-            <div className="detail-item">
-              <div className="d-lbl">Matched Vertical Signals</div>
-              <div className="d-val">
-                {bid.matched_keywords || (bid.matched_category ? 'Exact Category Match' : '—')}
+            <div className="meta-box">
+              <div className="meta-box-label">Matched keywords</div>
+              <div className="meta-box-val">
+                {bid.matched_keywords || (bid.matched_category ? 'Category match' : '—')}
               </div>
             </div>
           </div>
