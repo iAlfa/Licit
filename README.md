@@ -112,7 +112,7 @@ In B2B procurement operations, silently dropping dirty rows breaks executive tru
 │   ├── test_triage.py             # Business days, PH holidays, UTC/Manila boundaries, scoring
 │   └── test_end_to_end.py         # Full pipeline & reconciliation verification
 ├── web/                           # Interactive React + TypeScript Vercel web app (live CSV drop-in)
-└── vercel.json                    # Zero-config Vercel deployment specification
+│   └── vercel.json                # Vite build & SPA routing config for Root Directory = web
 ```
 
 ### Quickstart (Python Batch Engine & QA)
@@ -141,7 +141,7 @@ pytest -v
 ```
 
 ### Interactive Web App & Vercel Deployment
-This repository includes a self-contained **React + TypeScript** web app in [`web/`](web/) paired with [`vercel.json`](vercel.json):
+This repository includes a self-contained **React + TypeScript** web app in [`web/`](web/) paired with [`web/vercel.json`](web/vercel.json):
 - **Instant Verified View:** Loads the verified Python run (`13,000` rows, `60` qualified bids, `₱327.17M` pipeline, `9,139` quarantined exceptions) immediately with interactive SLA/region/ABC filters, a slide-over Bid Detail Drawer, Exceptions Log explorer, and 1-click Excel/CSV downloads.
 - **100% In-Browser CSV Drop-In Engine:** Visitors can drag and drop any official PhilGEPS 1.5 or mPhilGEPS CSV (including 50+ MB quarterly exports that exceed Vercel's 4.5 MB serverless payload limit) and re-run deterministic triage live in the browser across 4 vertical presets.
 
@@ -150,8 +150,8 @@ This repository includes a self-contained **React + TypeScript** web app in [`we
 cd web && npm install && npm run dev
 ```
 
-**Deploy to Vercel (0 config needed):**
+**Deploy to Vercel:**
 1. Go to [vercel.com/new](https://vercel.com/new) and import `iAlfa/Numbers`.
-2. Keep the default Root Directory (`.`) — [`vercel.json`](vercel.json) automatically runs `cd web && npm install && npm run build` and publishes `web/dist`.
+2. Set **Root Directory** to `web` (Framework Preset: `Vite`).
 3. Click **Deploy**.
 
