@@ -105,15 +105,17 @@ In B2B procurement operations, silently dropping dirty rows breaks executive tru
 │   ├── qualified_bids.csv         # CRM-ready flat qualified leads export
 │   ├── exceptions_log.csv         # Complete quarantined dirty-record audit trail
 │   └── summary_metrics.json       # Verified machine-readable run summary
-└── tests/
-    ├── fixtures/                  # Strictly isolated synthetic QA CSVs (never mixed with real data)
-    ├── test_ingest.py             # Schema detection, duplicate headers, date/currency edge cases
-    ├── test_validate.py           # Invalid IDs, duplicates, rollup, conflicts, status governance
-    ├── test_triage.py             # Business days, PH holidays, UTC/Manila boundaries, scoring
-    └── test_end_to_end.py         # Full pipeline & reconciliation verification
+├── tests/
+│   ├── fixtures/                  # Strictly isolated synthetic QA CSVs (never mixed with real data)
+│   ├── test_ingest.py             # Schema detection, duplicate headers, date/currency edge cases
+│   ├── test_validate.py           # Invalid IDs, duplicates, rollup, conflicts, status governance
+│   ├── test_triage.py             # Business days, PH holidays, UTC/Manila boundaries, scoring
+│   └── test_end_to_end.py         # Full pipeline & reconciliation verification
+├── web/                           # Interactive React + TypeScript Vercel web app (live CSV drop-in)
+└── vercel.json                    # Zero-config Vercel deployment specification
 ```
 
-### Quickstart
+### Quickstart (Python Batch Engine & QA)
 ```bash
 # 1. Create virtual environment and install minimal dependencies
 python3 -m venv .venv
@@ -128,9 +130,28 @@ python -m src.run_pipeline \
   --as-of-date 2026-07-15 \
   --historical-replay
 
-# 3. For live daily exports dropped into data/raw/ (evaluates against current Asia/Manila clock)
+# 3. Export verified bundle & downloadable Excel/CSV assets to web/public/
+python -m src.export_web_bundle
+
+# 4. For live daily exports dropped into data/raw/ (evaluates against current Asia/Manila clock)
 python -m src.run_pipeline --input data/raw --config config/supplier_profile.yaml --output-dir outputs
 
-# 4. Run the full automated QA suite (41 tests)
+# 5. Run the full automated QA suite (41 tests)
 pytest -v
 ```
+
+### Interactive Web App & Vercel Deployment
+This repository includes a self-contained **React + TypeScript** web app in [`web/`](web/) paired with [`vercel.json`](vercel.json):
+- **Instant Verified View:** Loads the verified Python run (`13,000` rows, `60` qualified bids, `₱327.17M` pipeline, `9,139` quarantined exceptions) immediately with interactive SLA/region/ABC filters, a slide-over Bid Detail Drawer, Exceptions Log explorer, and 1-click Excel/CSV downloads.
+- **100% In-Browser CSV Drop-In Engine:** Visitors can drag and drop any official PhilGEPS 1.5 or mPhilGEPS CSV (including 50+ MB quarterly exports that exceed Vercel's 4.5 MB serverless payload limit) and re-run deterministic triage live in the browser across 4 vertical presets.
+
+```bash
+# Run web app locally
+cd web && npm install && npm run dev
+```
+
+**Deploy to Vercel (0 config needed):**
+1. Go to [vercel.com/new](https://vercel.com/new) and import `iAlfa/Numbers`.
+2. Keep the default Root Directory (`.`) — [`vercel.json`](vercel.json) automatically runs `cd web && npm install && npm run build` and publishes `web/dist`.
+3. Click **Deploy**.
+
