@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowLeft,
   BarChart3,
   Check,
   Download,
@@ -23,7 +24,7 @@ import type {
   WorkspaceStore,
 } from './types';
 import { VERTICAL_PRESETS } from './lib/presets';
-import { reTriageBundle } from './lib/philgepsEngine';
+import { reTriageBundle, triggerCsvDownload } from './lib/philgepsEngine';
 import {
   bidKey,
   defaultDealState,
@@ -31,19 +32,18 @@ import {
   loadWorkspaceStore,
   saveWorkspaceStore,
 } from './lib/workflow';
-import { KpiStrip } from './components/KpiStrip';
+import { WelcomeView } from './components/WelcomeView';
 import { PipelineView, type SlaFilter } from './components/PipelineView';
 import { ExceptionsView } from './components/ExceptionsView';
-import { AnalyticsView, UploadView } from './components/AnalyticsAndUploadView';
+import { OverviewView, UploadView } from './components/AnalyticsAndUploadView';
 import { BidDrawer } from './components/BidDrawer';
-import { triggerCsvDownload } from './lib/philgepsEngine';
 
-type ActiveView = 'pipeline' | 'exceptions' | 'analytics' | 'upload';
+type ActiveView = 'overview' | 'pipeline' | 'exceptions' | 'upload';
 
 const VIEW_LABELS: Record<ActiveView, string> = {
+  overview: 'Overview',
   pipeline: 'Pipeline',
   exceptions: 'Exceptions',
-  analytics: 'Analytics',
   upload: 'Upload CSV',
 };
 
@@ -81,11 +81,18 @@ function isDefaultRules(rules: LiveRulesConfig): boolean {
   );
 }
 
+function formatWholePhp(amount: number): string {
+  return `₱${Math.round(amount).toLocaleString('en-PH')}`;
+}
+
 export default function App() {
   const [demoBundle, setDemoBundle] = useState<TriageBundle | null>(null);
   const [sourceBundle, setSourceBundle] = useState<TriageBundle | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [activeView, setActiveView] = useState<ActiveView>('pipeline');
+
+  // First-time landing state: start at Welcome vertical selector before entering workspace
+  const [enteredWorkspace, setEnteredWorkspace] = useState<boolean>(false);
+  const [activeView, setActiveView] = useState<ActiveView>('overview');
   const [slaFilter, setSlaFilter] = useState<SlaFilter>('ALL');
   const [globalSearch, setGlobalSearch] = useState<string>('');
   const [selectedBid, setSelectedBid] = useState<QualifiedBid | null>(null);
@@ -97,7 +104,6 @@ export default function App() {
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const restoreInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Sync theme to document root + listen to OS theme changes when set to 'system'
   useEffect(() => {
     saveWorkspaceStore(workspace);
     const applyTheme = () => {
@@ -139,6 +145,7 @@ export default function App() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (
+        enteredWorkspace &&
         e.key === '/' &&
         document.activeElement?.tagName !== 'INPUT' &&
         document.activeElement?.tagName !== 'TEXTAREA' &&
@@ -150,9 +157,8 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [enteredWorkspace]);
 
-  // Re-triage instantaneously whenever live rules change (falls back to exact Python bundle on defaults)
   const activeBundle = useMemo(() => {
     if (!sourceBundle) return null;
     if (!sourceBundle.is_custom_upload && isDefaultRules(rules)) {
@@ -172,8 +178,34 @@ export default function App() {
   if (!activeBundle) {
     return (
       <main className="content-wrap">
-        <div className="empty-state">Loading verified PhilGEPS Q3 2026 docket</div>
+        <div className="empty-state">Loading PhilGEPS Q3 2026 procurement data</div>
       </main>
+    );
+  }
+
+  const handleThemeChange = (theme: ThemeMode) => {
+    setWorkspace((prev) => ({ ...prev, theme }));
+  };
+
+  if (!enteredWorkspace) {
+    return (
+      <WelcomeView
+        bundle={sourceBundle ?? activeBundle}
+        theme={workspace.theme}
+        onThemeChange={handleThemeChange}
+        initialSlccPhp={rules.maxSlccPhp}
+        onSelectVertical={(nextRules) => {
+          setRules(nextRules);
+          setSlaFilter('ALL');
+          setSelectedBid(null);
+          setActiveView('overview');
+          setEnteredWorkspace(true);
+        }}
+        onGoToUpload={() => {
+          setActiveView('upload');
+          setEnteredWorkspace(true);
+        }}
+      />
     );
   }
 
@@ -184,10 +216,6 @@ export default function App() {
     metrics.future_published_excluded_rows;
   const isReconciled = accounted === metrics.raw_rows_ingested;
   const dateParts = formatDocketDateParts(metrics.as_of_datetime_pht);
-
-  const handleThemeChange = (theme: ThemeMode) => {
-    setWorkspace((prev) => ({ ...prev, theme }));
-  };
 
   const handleUpdateDeal = (key: string, patch: Partial<DealWorkflowState>) => {
     setWorkspace((prev) => {
@@ -242,7 +270,7 @@ export default function App() {
     setSourceBundle(nextBundle);
     setSelectedBid(null);
     setSlaFilter('ALL');
-    setActiveView('pipeline');
+    setActiveView('overview');
   };
 
   const handleResetDemo = () => {
@@ -254,7 +282,7 @@ export default function App() {
     }
   };
 
-  const jumpToSla = (tier: SlaFilter) => {
+  const jumpToPipeline = (tier: SlaFilter = 'ALL') => {
     setSlaFilter(tier);
     setActiveView('pipeline');
     setMobileMenuOpen(false);
@@ -304,6 +332,18 @@ export default function App() {
         <div className="sidebar-section-label">Workspace</div>
         <nav className="nav-stack" aria-label="Primary sections">
           <button
+            id="tab-overview"
+            type="button"
+            className={`nav-row ${activeView === 'overview' ? 'active' : ''}`}
+            onClick={() => navigate('overview')}
+          >
+            <span className="nav-row-icon">
+              <BarChart3 size={16} strokeWidth={1.5} />
+            </span>
+            <span className="nav-row-label">Overview</span>
+          </button>
+
+          <button
             id="tab-pipeline"
             type="button"
             className={`nav-row ${activeView === 'pipeline' ? 'active' : ''}`}
@@ -330,18 +370,6 @@ export default function App() {
           </button>
 
           <button
-            id="tab-analytics"
-            type="button"
-            className={`nav-row ${activeView === 'analytics' ? 'active' : ''}`}
-            onClick={() => navigate('analytics')}
-          >
-            <span className="nav-row-icon">
-              <BarChart3 size={16} strokeWidth={1.5} />
-            </span>
-            <span className="nav-row-label">Analytics</span>
-          </button>
-
-          <button
             id="tab-upload"
             type="button"
             className={`nav-row ${activeView === 'upload' ? 'active' : ''}`}
@@ -359,7 +387,7 @@ export default function App() {
           <button
             type="button"
             className={`nav-row ${activeView === 'pipeline' && slaFilter === 'CRITICAL' ? 'active' : ''}`}
-            onClick={() => jumpToSla(slaFilter === 'CRITICAL' ? 'ALL' : 'CRITICAL')}
+            onClick={() => jumpToPipeline(slaFilter === 'CRITICAL' ? 'ALL' : 'CRITICAL')}
           >
             <span className="nav-row-icon">
               <span className="sla-dot dot-critical" />
@@ -371,7 +399,7 @@ export default function App() {
           <button
             type="button"
             className={`nav-row ${activeView === 'pipeline' && slaFilter === 'HIGH' ? 'active' : ''}`}
-            onClick={() => jumpToSla(slaFilter === 'HIGH' ? 'ALL' : 'HIGH')}
+            onClick={() => jumpToPipeline(slaFilter === 'HIGH' ? 'ALL' : 'HIGH')}
           >
             <span className="nav-row-icon">
               <span className="sla-dot dot-high" />
@@ -383,7 +411,7 @@ export default function App() {
           <button
             type="button"
             className={`nav-row ${activeView === 'pipeline' && slaFilter === 'STANDARD' ? 'active' : ''}`}
-            onClick={() => jumpToSla(slaFilter === 'STANDARD' ? 'ALL' : 'STANDARD')}
+            onClick={() => jumpToPipeline(slaFilter === 'STANDARD' ? 'ALL' : 'STANDARD')}
           >
             <span className="nav-row-icon">
               <span className="sla-dot dot-standard" />
@@ -406,6 +434,21 @@ export default function App() {
         </div>
 
         <div className="sidebar-foot">
+          <button
+            id="switch-vertical-btn"
+            type="button"
+            className="nav-row"
+            onClick={() => {
+              setMobileMenuOpen(false);
+              setEnteredWorkspace(false);
+            }}
+          >
+            <span className="nav-row-icon">
+              <ArrowLeft size={16} strokeWidth={1.5} />
+            </span>
+            <span className="nav-row-label">Switch vertical</span>
+          </button>
+
           <div className="theme-switch" role="group" aria-label="Appearance theme">
             <button
               id="theme-light-btn"
@@ -536,54 +579,93 @@ export default function App() {
         </header>
 
         <main className="content-wrap">
-          <div className="page-header">
-            <div>
-              <h1 className="page-title">
-                {dateParts.monthDay}{' '}
-                {dateParts.year ? <span className="page-title-muted">{dateParts.year}</span> : null}
-              </h1>
-              <p className="page-subtitle">
-                {metrics.supplier_vertical} &middot; {metrics.input_files.join(' + ')}
-              </p>
-            </div>
-            <div className="source-meta">As-of {metrics.as_of_datetime_pht}</div>
-          </div>
-
-          <KpiStrip metrics={metrics} />
-
-          {activeView === 'pipeline' ? (
-            <PipelineView
-              bids={activeBundle.qualified_bids}
-              metrics={metrics}
-              hasOpenTenders={Boolean(activeBundle.open_tenders?.length)}
-              rules={rules}
-              onRulesChange={setRules}
-              onResetRules={() => setRules(DEFAULT_RULES)}
-              slaFilter={slaFilter}
-              onSlaFilterChange={setSlaFilter}
-              globalSearch={globalSearch}
-              selectedBid={selectedBid}
-              onSelectBid={setSelectedBid}
-              deals={workspace.deals}
-              onBulkUpdateDeals={handleBulkUpdateDeals}
-            />
+          {activeView === 'overview' ? (
+            <>
+              <div className="page-header">
+                <div>
+                  <h1 className="page-title">
+                    {dateParts.monthDay}{' '}
+                    {dateParts.year ? <span className="page-title-muted">{dateParts.year}</span> : null}
+                  </h1>
+                  <p className="page-subtitle">
+                    {metrics.supplier_vertical} &middot; {metrics.input_files.join(' + ')}
+                  </p>
+                </div>
+                <div className="source-meta">As-of {metrics.as_of_datetime_pht}</div>
+              </div>
+              <OverviewView metrics={metrics} onJumpToPipeline={jumpToPipeline} />
+            </>
+          ) : activeView === 'pipeline' ? (
+            <>
+              <div className="page-header" style={{ marginBottom: 16 }}>
+                <div>
+                  <h1 className="page-title" style={{ fontSize: 24 }}>
+                    Qualified bid queue
+                  </h1>
+                  <p className="page-subtitle">
+                    {metrics.supplier_vertical} &middot; {metrics.qualified_tenders} open tenders
+                    ({formatWholePhp(metrics.qualified_pipeline_abc_php)})
+                  </p>
+                </div>
+                <div className="source-meta">As-of {metrics.as_of_datetime_pht}</div>
+              </div>
+              <PipelineView
+                bids={activeBundle.qualified_bids}
+                metrics={metrics}
+                hasOpenTenders={Boolean(activeBundle.open_tenders?.length)}
+                rules={rules}
+                onRulesChange={setRules}
+                onResetRules={() => setRules(DEFAULT_RULES)}
+                slaFilter={slaFilter}
+                onSlaFilterChange={setSlaFilter}
+                globalSearch={globalSearch}
+                selectedBid={selectedBid}
+                onSelectBid={setSelectedBid}
+                deals={workspace.deals}
+                onBulkUpdateDeals={handleBulkUpdateDeals}
+              />
+            </>
           ) : activeView === 'exceptions' ? (
-            <ExceptionsView
-              metrics={metrics}
-              exceptionsPreview={activeBundle.exceptions_preview}
-              allExceptions={activeBundle.all_exceptions}
-              totalExceptionsCount={activeBundle.exceptions_total_count}
-              isCustomUpload={activeBundle.is_custom_upload}
-              globalSearch={globalSearch}
-            />
-          ) : activeView === 'analytics' ? (
-            <AnalyticsView metrics={metrics} />
+            <>
+              <div className="page-header" style={{ marginBottom: 16 }}>
+                <div>
+                  <h1 className="page-title" style={{ fontSize: 24 }}>
+                    Quarantined exceptions
+                  </h1>
+                  <p className="page-subtitle">
+                    {metrics.quarantined_rows.toLocaleString()} dirty or expired rows isolated
+                    from {metrics.raw_rows_ingested.toLocaleString()} raw rows
+                  </p>
+                </div>
+                <div className="source-meta">As-of {metrics.as_of_datetime_pht}</div>
+              </div>
+              <ExceptionsView
+                metrics={metrics}
+                exceptionsPreview={activeBundle.exceptions_preview}
+                allExceptions={activeBundle.all_exceptions}
+                totalExceptionsCount={activeBundle.exceptions_total_count}
+                isCustomUpload={activeBundle.is_custom_upload}
+                globalSearch={globalSearch}
+              />
+            </>
           ) : (
-            <UploadView
-              isCustomUpload={activeBundle.is_custom_upload}
-              onBundleProduced={handleCustomBundle}
-              onResetDemo={handleResetDemo}
-            />
+            <>
+              <div className="page-header" style={{ marginBottom: 16 }}>
+                <div>
+                  <h1 className="page-title" style={{ fontSize: 24 }}>
+                    Upload PhilGEPS CSV
+                  </h1>
+                  <p className="page-subtitle">
+                    Run deterministic qualification and SLA triage on your own local exports
+                  </p>
+                </div>
+              </div>
+              <UploadView
+                isCustomUpload={activeBundle.is_custom_upload}
+                onBundleProduced={handleCustomBundle}
+                onResetDemo={handleResetDemo}
+              />
+            </>
           )}
         </main>
       </div>

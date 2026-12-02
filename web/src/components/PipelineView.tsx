@@ -141,63 +141,8 @@ export function PipelineView({
     }
   };
 
-  const totalBids = Math.max(metrics.qualified_tenders, 1);
-  const critPct = (metrics.sla_breakdown.CRITICAL / totalBids) * 100;
-  const highPct = (metrics.sla_breakdown.HIGH / totalBids) * 100;
-  const stdPct = (metrics.sla_breakdown.STANDARD / totalBids) * 100;
-
   return (
     <div>
-      {/* SLA Pressure Proportion Strip */}
-      <section className="sla-strip-card" aria-label="SLA deadline distribution">
-        <div className="sla-strip-head">
-          <span className="sla-strip-title">Deadline pressure across open bids</span>
-          <div className="sla-strip-legend">
-            <button
-              type="button"
-              className="legend-item"
-              onClick={() => onSlaFilterChange(slaFilter === 'CRITICAL' ? 'ALL' : 'CRITICAL')}
-            >
-              <span className="sla-dot dot-critical" />
-              <span>Critical &le;3d</span>
-              <strong>{metrics.sla_breakdown.CRITICAL}</strong>
-              <span className="mono">({formatWholePhp(metrics.sla_abc_breakdown.CRITICAL)})</span>
-            </button>
-            <button
-              type="button"
-              className="legend-item"
-              onClick={() => onSlaFilterChange(slaFilter === 'HIGH' ? 'ALL' : 'HIGH')}
-            >
-              <span className="sla-dot dot-high" />
-              <span>High 4–7d</span>
-              <strong>{metrics.sla_breakdown.HIGH}</strong>
-              <span className="mono">({formatWholePhp(metrics.sla_abc_breakdown.HIGH)})</span>
-            </button>
-            <button
-              type="button"
-              className="legend-item"
-              onClick={() => onSlaFilterChange(slaFilter === 'STANDARD' ? 'ALL' : 'STANDARD')}
-            >
-              <span className="sla-dot dot-standard" />
-              <span>Standard &gt;7d</span>
-              <strong>{metrics.sla_breakdown.STANDARD}</strong>
-              <span className="mono">({formatWholePhp(metrics.sla_abc_breakdown.STANDARD)})</span>
-            </button>
-          </div>
-        </div>
-        <div className="stacked-bar" role="img" aria-label="Proportional SLA tier breakdown">
-          {critPct > 0 ? (
-            <div className="stacked-seg" style={{ width: `${critPct}%`, background: 'var(--sla-critical)' }} />
-          ) : null}
-          {highPct > 0 ? (
-            <div className="stacked-seg" style={{ width: `${highPct}%`, background: 'var(--sla-high)' }} />
-          ) : null}
-          {stdPct > 0 ? (
-            <div className="stacked-seg" style={{ width: `${stdPct}%`, background: 'var(--sla-standard)' }} />
-          ) : null}
-        </div>
-      </section>
-
       {/* Collapsible Live Qualification Rules & SLCC Workbench */}
       {rulesOpen && hasOpenTenders ? (
         <section className="rules-panel" aria-label="Live qualification rules">

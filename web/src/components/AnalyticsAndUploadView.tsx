@@ -1,22 +1,106 @@
 import { useRef, useState } from 'react';
-import { FileSpreadsheet, Play, RotateCcw, Upload } from 'lucide-react';
+import { ArrowRight, FileSpreadsheet, Play, RotateCcw, Upload } from 'lucide-react';
 import type { PipelineMetrics, TriageBundle } from '../types';
 import { VERTICAL_PRESETS } from '../lib/presets';
 import { runBrowserTriage } from '../lib/philgepsEngine';
+import { KpiStrip } from './KpiStrip';
+import type { SlaFilter } from './PipelineView';
 
 function formatWholePhp(amount: number): string {
   return `₱${Math.round(amount).toLocaleString('en-PH')}`;
 }
 
-interface AnalyticsViewProps {
+interface OverviewViewProps {
   metrics: PipelineMetrics;
+  onJumpToPipeline: (tier?: SlaFilter) => void;
 }
 
-export function AnalyticsView({ metrics }: AnalyticsViewProps) {
+export function OverviewView({ metrics, onJumpToPipeline }: OverviewViewProps) {
   const maxAgencyAbc = Math.max(...metrics.top_agencies.map((a) => a.total_abc_php), 1);
+  const totalBids = Math.max(metrics.qualified_tenders, 1);
+  const critPct = (metrics.sla_breakdown.CRITICAL / totalBids) * 100;
+  const highPct = (metrics.sla_breakdown.HIGH / totalBids) * 100;
+  const stdPct = (metrics.sla_breakdown.STANDARD / totalBids) * 100;
+
+  const hasCritical = metrics.sla_breakdown.CRITICAL > 0;
 
   return (
     <div>
+      <KpiStrip metrics={metrics} />
+
+      {/* Deadline Pressure Proportion Card + 1-click transition to Operational Queue */}
+      <section className="sla-strip-card" aria-label="SLA deadline distribution">
+        <div className="sla-strip-head">
+          <div>
+            <div className="sla-strip-title">Deadline pressure across qualified bids</div>
+            <div className="cell-meta" style={{ marginTop: 2 }}>
+              Remaining Philippine business days (excludes weekends &amp; PH holidays)
+            </div>
+          </div>
+
+          <div className="sla-strip-actions">
+            <div className="sla-strip-legend">
+              <button
+                type="button"
+                className="legend-item"
+                onClick={() => onJumpToPipeline('CRITICAL')}
+              >
+                <span className="sla-dot dot-critical" />
+                <span>Critical &le;3d</span>
+                <strong>{metrics.sla_breakdown.CRITICAL}</strong>
+                <span>({formatWholePhp(metrics.sla_abc_breakdown.CRITICAL)})</span>
+              </button>
+              <button
+                type="button"
+                className="legend-item"
+                onClick={() => onJumpToPipeline('HIGH')}
+              >
+                <span className="sla-dot dot-high" />
+                <span>High 4–7d</span>
+                <strong>{metrics.sla_breakdown.HIGH}</strong>
+                <span>({formatWholePhp(metrics.sla_abc_breakdown.HIGH)})</span>
+              </button>
+              <button
+                type="button"
+                className="legend-item"
+                onClick={() => onJumpToPipeline('STANDARD')}
+              >
+                <span className="sla-dot dot-standard" />
+                <span>Standard &gt;7d</span>
+                <strong>{metrics.sla_breakdown.STANDARD}</strong>
+                <span>({formatWholePhp(metrics.sla_abc_breakdown.STANDARD)})</span>
+              </button>
+            </div>
+
+            <button
+              id="overview-open-bids-cta"
+              type="button"
+              className="btn btn-primary"
+              onClick={() => onJumpToPipeline(hasCritical ? 'CRITICAL' : 'ALL')}
+            >
+              <span>
+                {hasCritical
+                  ? `Open ${metrics.sla_breakdown.CRITICAL} critical bids`
+                  : `Open ${metrics.qualified_tenders} qualified bids`}
+              </span>
+              <ArrowRight size={16} strokeWidth={1.5} />
+            </button>
+          </div>
+        </div>
+
+        <div className="stacked-bar" role="img" aria-label="Proportional SLA tier breakdown">
+          {critPct > 0 ? (
+            <div className="stacked-seg" style={{ width: `${critPct}%`, background: 'var(--sla-critical)' }} />
+          ) : null}
+          {highPct > 0 ? (
+            <div className="stacked-seg" style={{ width: `${highPct}%`, background: 'var(--sla-high)' }} />
+          ) : null}
+          {stdPct > 0 ? (
+            <div className="stacked-seg" style={{ width: `${stdPct}%`, background: 'var(--sla-standard)' }} />
+          ) : null}
+        </div>
+      </section>
+
       {/* Asymmetric 2fr : 1fr editorial pair — one dominant chart beside a narrower ledger */}
       <div className="editorial-grid">
         <section className="panel panel-pad">
@@ -25,7 +109,7 @@ export function AnalyticsView({ metrics }: AnalyticsViewProps) {
               <h2 className="panel-title">Top procuring agencies</h2>
               <p className="panel-sub">Qualified pipeline budget in PHP</p>
             </div>
-            <span className="mono" style={{ fontSize: 12, color: 'var(--ink-muted)' }}>
+            <span className="cell-meta" style={{ marginTop: 0 }}>
               {metrics.top_agencies.length} agencies shown
             </span>
           </div>
@@ -49,7 +133,7 @@ export function AnalyticsView({ metrics }: AnalyticsViewProps) {
                     className="chart-fill"
                     style={{
                       width: `${Math.max((ag.total_abc_php / maxAgencyAbc) * 100, 2)}%`,
-                      background: idx === 0 ? 'var(--accent)' : '#a3a3a3',
+                      background: idx === 0 ? 'var(--accent)' : 'var(--bar-muted)',
                     }}
                   />
                 </div>
@@ -95,7 +179,7 @@ export function AnalyticsView({ metrics }: AnalyticsViewProps) {
             </div>
             <div className="ledger-row">
               <span className="ledger-row-label">Qualified bids</span>
-              <span className="ledger-row-val" style={{ color: 'var(--accent)' }}>
+              <span className="ledger-row-val" style={{ color: 'var(--accent-ink)' }}>
                 {metrics.qualified_tenders.toLocaleString()}
               </span>
             </div>
