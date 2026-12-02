@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import type {
   DealWorkflowState,
+  EligibilityProfile,
   LiveRulesConfig,
   QualifiedBid,
   ThemeMode,
@@ -27,6 +28,7 @@ import type {
   WorkspaceStore,
 } from './types';
 import { VERTICAL_PRESETS } from './lib/presets';
+import { emptyEligibilityProfile } from './lib/eligibility';
 import { reTriageBundle, triggerCsvDownload } from './lib/philgepsEngine';
 import {
   MAX_BACKUP_JSON_BYTES,
@@ -281,6 +283,20 @@ export default function App() {
       }
       return { ...prev, deals: nextDeals };
     });
+  };
+
+  const handleEligibilityChange = (nextEligibility: EligibilityProfile) => {
+    setWorkspace((prev) => ({
+      ...prev,
+      eligibility: nextEligibility,
+    }));
+  };
+
+  const handleWebhookUrlChange = (nextUrl: string) => {
+    setWorkspace((prev) => ({
+      ...prev,
+      webhookUrl: nextUrl,
+    }));
   };
 
   const handleRestoreBackup = async (file: File | undefined) => {
@@ -721,6 +737,10 @@ export default function App() {
                   rules={rules}
                   onRulesChange={setRules}
                   onResetRules={() => setRules(DEFAULT_RULES)}
+                  eligibility={workspace.eligibility ?? emptyEligibilityProfile()}
+                  onEligibilityChange={handleEligibilityChange}
+                  webhookUrl={workspace.webhookUrl ?? ''}
+                  onWebhookUrlChange={handleWebhookUrlChange}
                   slaFilter={slaFilter}
                   onSlaFilterChange={setSlaFilter}
                   globalSearch={globalSearch}
@@ -779,6 +799,8 @@ export default function App() {
       <BidDrawer
         bid={selectedBid}
         dealState={activeDealState}
+        eligibility={workspace.eligibility ?? emptyEligibilityProfile()}
+        maxSlccPhp={rules.maxSlccPhp}
         onUpdateDeal={handleUpdateDeal}
         onClose={() => setSelectedBid(null)}
       />

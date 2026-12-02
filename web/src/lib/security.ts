@@ -1,4 +1,10 @@
-import type { DealChecklist, DealStage, DealWorkflowState, WorkspaceStore } from '../types';
+import type {
+  DealChecklist,
+  DealStage,
+  DealWorkflowState,
+  EligibilityProfile,
+  WorkspaceStore,
+} from '../types';
 
 const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const FORMULA_CHARS = new Set(['=', '+', '-', '@']);
@@ -182,15 +188,92 @@ export function parseWorkspaceBackupJson(
       ? parsed.theme
       : 'system';
 
+  const isoDateOrEmpty = (v: unknown): string =>
+    typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : '';
+
+  const rawElig =
+    isPlainRecord(parsed.eligibility) && !hasDangerousOwnKey(parsed.eligibility)
+      ? parsed.eligibility
+      : {};
+  const eligibility: EligibilityProfile = {
+    platinumExpiry: isoDateOrEmpty(rawElig.platinumExpiry),
+    mayorsPermitExpiry: isoDateOrEmpty(rawElig.mayorsPermitExpiry),
+    taxClearanceExpiry: isoDateOrEmpty(rawElig.taxClearanceExpiry),
+    nfccExpiry: isoDateOrEmpty(rawElig.nfccExpiry),
+  };
+
+  let webhookUrl = '';
+  if (typeof parsed.webhookUrl === 'string' && parsed.webhookUrl.trim()) {
+    const trimmed = parsed.webhookUrl.trim().slice(0, 320);
+    try {
+      const u = new URL(trimmed);
+      if (u.protocol === 'https:' && !u.username && !u.password) {
+        webhookUrl = u.toString();
+      }
+    } catch {
+      webhookUrl = '';
+    }
+  }
+
   return {
     ok: true,
     store: {
       version: 1,
       theme,
       sidebarCollapsed: typeof parsed.sidebarCollapsed === 'boolean' ? parsed.sidebarCollapsed : false,
+      eligibility,
+      webhookUrl,
       deals: safeDeals,
     },
   };
+}
+
+export function normalizeRemoteCsvUrl(
+  rawUrl: string
+): { ok: true; fetchUrl: string; suggestedName: string } | { ok: false; error: string } {
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.length > 1024) {
+    return { ok: false, error: 'Enter a valid HTTPS CSV or Google Sheet link.' };
+  }
+  let url: URL;
+  try {
+    url = new URL(trimmed);
+  } catch {
+    return { ok: false, error: 'URL format is invalid.' };
+  }
+  if (url.protocol !== 'https:' || url.username || url.password) {
+    return { ok: false, error: 'Only HTTPS links without embedded credentials are allowed.' };
+  }
+  const host = url.hostname.toLowerCase();
+  if (
+    host === 'localhost' ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal') ||
+    /^(127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|0\.)/.test(host) ||
+    host === '[::1]'
+  ) {
+    return { ok: false, error: 'Private or local network URLs cannot be fetched.' };
+  }
+
+  // Convert standard Google Sheets links cleanly to direct CSV export URL
+  if (host === 'docs.google.com') {
+    const sheetMatch = /^\/spreadsheets\/d\/([A-Za-z0-9_-]+)/.exec(url.pathname);
+    if (sheetMatch) {
+      if (url.pathname.includes('/pub')) {
+        url.searchParams.set('output', 'csv');
+        return { ok: true, fetchUrl: url.toString(), suggestedName: 'google_sheet_philgeps.csv' };
+      }
+      const gidMatch = /gid=(\d+)/.exec(url.search || url.hash);
+      const gidParam = gidMatch ? `&gid=${gidMatch[1]}` : '';
+      return {
+        ok: true,
+        fetchUrl: `https://docs.google.com/spreadsheets/d/${sheetMatch[1]}/export?format=csv${gidParam}`,
+        suggestedName: 'google_sheet_philgeps.csv',
+      };
+    }
+  }
+
+  return { ok: true, fetchUrl: url.toString(), suggestedName: 'remote_philgeps_feed.csv' };
 }
 
 export function validateCsvUploadFiles(

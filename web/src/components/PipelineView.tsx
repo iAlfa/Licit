@@ -1,8 +1,22 @@
-import { useDeferredValue, useMemo, useState } from 'react';
-import { Check, Copy, Download, FileCode, RotateCcw, SlidersHorizontal, X } from 'lucide-react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Check,
+  ChevronDown,
+  Copy,
+  Download,
+  FileCode,
+  FileSpreadsheet,
+  RotateCcw,
+  Send,
+  ShieldAlert,
+  ShieldCheck,
+  SlidersHorizontal,
+  X,
+} from 'lucide-react';
 import type {
   DealStage,
   DealWorkflowState,
+  EligibilityProfile,
   LiveRulesConfig,
   PipelineMetrics,
   QualifiedBid,
@@ -10,12 +24,20 @@ import type {
 } from '../types';
 import { VERTICAL_PRESETS } from '../lib/presets';
 import {
+  emptyEligibilityProfile,
+  evaluateBidEligibility,
+  hasAnyEligibilityConfig,
+} from '../lib/eligibility';
+import {
   DEAL_STAGES,
   bidKey,
   checklistProgress,
   downloadSupplierProfileYaml,
   exportCrmReadyCsv,
+  exportHubSpotDealsCsv,
+  formatGoogleSheetsTsv,
   formatStandupDigest,
+  pushBidsToWebhook,
 } from '../lib/workflow';
 
 export type SlaFilter = 'ALL' | SlaTier;
@@ -28,6 +50,10 @@ interface PipelineViewProps {
   rules: LiveRulesConfig;
   onRulesChange: (next: LiveRulesConfig) => void;
   onResetRules: () => void;
+  eligibility: EligibilityProfile;
+  onEligibilityChange: (next: EligibilityProfile) => void;
+  webhookUrl: string;
+  onWebhookUrlChange: (url: string) => void;
   slaFilter: SlaFilter;
   onSlaFilterChange: (tier: SlaFilter) => void;
   globalSearch: string;
@@ -48,6 +74,10 @@ export function PipelineView({
   rules,
   onRulesChange,
   onResetRules,
+  eligibility,
+  onEligibilityChange,
+  webhookUrl,
+  onWebhookUrlChange,
   slaFilter,
   onSlaFilterChange,
   globalSearch,
@@ -60,13 +90,49 @@ export function PipelineView({
   const [systemFilter, setSystemFilter] = useState<string>('ALL');
   const [stageFilter, setStageFilter] = useState<StageFilter>('HIDE_NOBID');
   const [minAbc, setMinAbc] = useState<number>(0);
+  const [onlyBidReady, setOnlyBidReady] = useState<boolean>(false);
   const [rulesOpen, setRulesOpen] = useState<boolean>(false);
+  const [exportMenuOpen, setExportMenuOpen] = useState<boolean>(false);
+  const [sheetsCopied, setSheetsCopied] = useState<boolean>(false);
+  const [webhookOpen, setWebhookOpen] = useState<boolean>(false);
+  const [webhookDraftUrl, setWebhookDraftUrl] = useState<string | null>(null);
+  const [webhookBusy, setWebhookBusy] = useState<boolean>(false);
+  const [webhookFeedback, setWebhookFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [checkedKeys, setCheckedKeys] = useState<Set<string>>(new Set());
   const [copiedDigest, setCopiedDigest] = useState(false);
   const [bulkOwner, setBulkOwner] = useState('');
+  const exportMenuRef = useRef<HTMLDivElement>(null);
   const deferredSearch = useDeferredValue(globalSearch);
+  const effectiveWebhookUrl = webhookDraftUrl ?? webhookUrl;
+
+  useEffect(() => {
+    if (!exportMenuOpen) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target as Node)) {
+        setExportMenuOpen(false);
+      }
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setExportMenuOpen(false);
+    };
+    window.addEventListener('mousedown', handlePointerDown);
+    window.addEventListener('keydown', handleKey);
+    return () => {
+      window.removeEventListener('mousedown', handlePointerDown);
+      window.removeEventListener('keydown', handleKey);
+    };
+  }, [exportMenuOpen]);
 
   const currentPreset = VERTICAL_PRESETS.find((p) => p.id === rules.presetId) ?? VERTICAL_PRESETS[0];
+  const hasEligConfig = hasAnyEligibilityConfig(eligibility, rules.maxSlccPhp);
+
+  const assessmentByKey = useMemo(() => {
+    const map = new Map<string, ReturnType<typeof evaluateBidEligibility>>();
+    for (const b of bids) {
+      map.set(bidKey(b), evaluateBidEligibility(b, eligibility, rules.maxSlccPhp));
+    }
+    return map;
+  }, [bids, eligibility, rules.maxSlccPhp]);
 
   const regions = useMemo(() => {
     const set = new Set<string>();
@@ -87,7 +153,9 @@ export function PipelineView({
       if (regionFilter !== 'ALL' && b.region !== regionFilter) return false;
       if (systemFilter !== 'ALL' && b.source_system !== systemFilter) return false;
       if (minAbc > 0 && b.abc_php < minAbc) return false;
-      const dStage = deals[bidKey(b)]?.stage ?? 'New';
+      const key = bidKey(b);
+      if (onlyBidReady && assessmentByKey.get(key)?.isBidReady === false) return false;
+      const dStage = deals[key]?.stage ?? 'New';
       if (stageFilter === 'HIDE_NOBID' && dStage === 'No-Bid') return false;
       if (stageFilter !== 'ALL' && stageFilter !== 'HIDE_NOBID' && dStage !== stageFilter) return false;
       if (q) {
@@ -97,7 +165,7 @@ export function PipelineView({
       }
       return true;
     });
-  }, [bids, slaFilter, regionFilter, systemFilter, minAbc, stageFilter, deals, deferredSearch]);
+  }, [bids, slaFilter, regionFilter, systemFilter, minAbc, onlyBidReady, assessmentByKey, stageFilter, deals, deferredSearch]);
 
   const filteredAbc = useMemo(
     () => filteredBids.reduce((sum, b) => sum + b.abc_php, 0),
@@ -141,17 +209,54 @@ export function PipelineView({
     }
   };
 
+  const handleCopySheetsTsv = async (targetBids: QualifiedBid[]) => {
+    const tsv = formatGoogleSheetsTsv(targetBids, deals, eligibility, rules.maxSlccPhp, true);
+    try {
+      await navigator.clipboard.writeText(tsv);
+      setSheetsCopied(true);
+      setExportMenuOpen(false);
+      setTimeout(() => setSheetsCopied(false), 2200);
+    } catch {
+      // Ignore clipboard failure
+    }
+  };
+
+  const handleWebhookSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = effectiveWebhookUrl.trim();
+    const target = selectedBidsList.length > 0 ? selectedBidsList : filteredBids.slice(0, 25);
+    if (target.length === 0) {
+      setWebhookFeedback({ kind: 'err', text: 'No matching tenders in the current queue to dispatch.' });
+      return;
+    }
+    setWebhookBusy(true);
+    setWebhookFeedback(null);
+    onWebhookUrlChange(cleaned);
+    setWebhookDraftUrl(null);
+    const res = await pushBidsToWebhook(cleaned, target, deals, eligibility, rules.maxSlccPhp);
+    setWebhookBusy(false);
+    if (res.ok) {
+      setWebhookFeedback({
+        kind: 'ok',
+        text: `Delivered ${target.length} bid${target.length === 1 ? '' : 's'} (HTTP ${res.status}).`,
+      });
+    } else {
+      setWebhookFeedback({ kind: 'err', text: res.error });
+    }
+  };
+
   return (
     <div>
-      {/* Collapsible Live Qualification Rules & SLCC Workbench */}
-      {rulesOpen && hasOpenTenders ? (
-        <section className="rules-panel" aria-label="Live qualification rules">
+      {/* Collapsible Eligibility Vault, Live Qualification Rules & SLCC Workbench */}
+      {rulesOpen ? (
+        <section className="rules-panel" aria-label="Company eligibility and qualification rules">
           <div className="panel-head" style={{ marginBottom: 12 }}>
             <div>
-              <h2 className="panel-title">Live qualification &amp; SLCC rules</h2>
+              <h2 className="panel-title">Company eligibility &amp; qualification rules</h2>
               <p className="panel-sub">
-                Retargets all {metrics.unique_open_tenders.toLocaleString()} validated open tenders
-                instantly in your browser
+                {hasOpenTenders
+                  ? `Retargets all ${metrics.unique_open_tenders.toLocaleString()} validated open tenders and checks RA 9184 document validity`
+                  : 'Checks RA 9184 document expiry against each tender closing deadline'}
               </p>
             </div>
             <button type="button" className="btn btn-quiet btn-sm" onClick={() => setRulesOpen(false)}>
@@ -160,99 +265,177 @@ export function PipelineView({
             </button>
           </div>
 
-          <div className="rules-grid">
-            <div className="field">
-              <label htmlFor="live-preset-select">B2B supplier vertical</label>
-              <select
-                id="live-preset-select"
-                className="select"
-                value={rules.presetId}
-                onChange={(e) => {
-                  const p = VERTICAL_PRESETS.find((item) => item.id === e.target.value);
-                  if (!p) return;
-                  onRulesChange({
-                    ...rules,
-                    presetId: p.id,
-                    minAbcPhp: p.minAbcPhp,
-                    maxAbcPhp: p.maxAbcPhp,
-                    minBusinessDaysBuffer: p.minBusinessDaysBuffer,
-                  });
-                }}
-              >
-                {VERTICAL_PRESETS.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.label}
-                  </option>
-                ))}
-              </select>
+          {hasOpenTenders ? (
+            <div className="rules-grid">
+              <div className="field">
+                <label htmlFor="live-preset-select">B2B supplier vertical</label>
+                <select
+                  id="live-preset-select"
+                  className="select"
+                  value={rules.presetId}
+                  onChange={(e) => {
+                    const p = VERTICAL_PRESETS.find((item) => item.id === e.target.value);
+                    if (!p) return;
+                    onRulesChange({
+                      ...rules,
+                      presetId: p.id,
+                      minAbcPhp: p.minAbcPhp,
+                      maxAbcPhp: p.maxAbcPhp,
+                      minBusinessDaysBuffer: p.minBusinessDaysBuffer,
+                    });
+                  }}
+                >
+                  {VERTICAL_PRESETS.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="field">
+                <label htmlFor="live-min-abc">Min ABC (PHP)</label>
+                <input
+                  id="live-min-abc"
+                  type="number"
+                  className="input mono"
+                  step={50000}
+                  min={0}
+                  value={rules.minAbcPhp}
+                  onChange={(e) =>
+                    onRulesChange({ ...rules, minAbcPhp: Math.max(0, Number(e.target.value) || 0) })
+                  }
+                />
+              </div>
+
+              <div className="field">
+                <label htmlFor="live-max-abc">Max ABC (PHP)</label>
+                <input
+                  id="live-max-abc"
+                  type="number"
+                  className="input mono"
+                  step={500000}
+                  min={0}
+                  value={rules.maxAbcPhp}
+                  onChange={(e) =>
+                    onRulesChange({ ...rules, maxAbcPhp: Math.max(0, Number(e.target.value) || 0) })
+                  }
+                />
+              </div>
+
+              <div className="field">
+                <label htmlFor="live-buffer-days">Min lead time (biz days)</label>
+                <input
+                  id="live-buffer-days"
+                  type="number"
+                  className="input mono"
+                  min={0}
+                  max={15}
+                  value={rules.minBusinessDaysBuffer}
+                  onChange={(e) =>
+                    onRulesChange({
+                      ...rules,
+                      minBusinessDaysBuffer: Math.max(0, Number(e.target.value) || 0),
+                    })
+                  }
+                />
+              </div>
+
+              <div className="field">
+                <label htmlFor="live-slcc-input">Max SLCC contract (optional)</label>
+                <input
+                  id="live-slcc-input"
+                  type="number"
+                  className="input mono"
+                  placeholder="No ceiling"
+                  step={500000}
+                  min={0}
+                  value={rules.maxSlccPhp ?? ''}
+                  onChange={(e) => {
+                    const val = e.target.value.trim();
+                    onRulesChange({
+                      ...rules,
+                      maxSlccPhp: val === '' ? null : Math.max(0, Number(val) || 0),
+                    });
+                  }}
+                />
+              </div>
+            </div>
+          ) : null}
+
+          <div className="eligibility-box">
+            <div className="eligibility-box-head">
+              <div>
+                <div className="eligibility-box-title">
+                  <ShieldAlert size={15} strokeWidth={1.6} />
+                  <span>Company eligibility &amp; document expiry vault (RA 9184)</span>
+                </div>
+                <p className="panel-sub" style={{ marginTop: 2 }}>
+                  Tenders closing past an expiry date remain visible with risk badges; SLCC 50%
+                  checks apply to Competitive / Public Bidding only.
+                </p>
+              </div>
+              {hasEligConfig ? (
+                <button
+                  id="clear-eligibility-btn"
+                  type="button"
+                  className="btn btn-quiet btn-sm"
+                  onClick={() => onEligibilityChange(emptyEligibilityProfile())}
+                >
+                  Clear dates
+                </button>
+              ) : null}
             </div>
 
-            <div className="field">
-              <label htmlFor="live-min-abc">Min ABC (PHP)</label>
-              <input
-                id="live-min-abc"
-                type="number"
-                className="input mono"
-                step={50000}
-                min={0}
-                value={rules.minAbcPhp}
-                onChange={(e) =>
-                  onRulesChange({ ...rules, minAbcPhp: Math.max(0, Number(e.target.value) || 0) })
-                }
-              />
-            </div>
-
-            <div className="field">
-              <label htmlFor="live-max-abc">Max ABC (PHP)</label>
-              <input
-                id="live-max-abc"
-                type="number"
-                className="input mono"
-                step={500000}
-                min={0}
-                value={rules.maxAbcPhp}
-                onChange={(e) =>
-                  onRulesChange({ ...rules, maxAbcPhp: Math.max(0, Number(e.target.value) || 0) })
-                }
-              />
-            </div>
-
-            <div className="field">
-              <label htmlFor="live-buffer-days">Min lead time (biz days)</label>
-              <input
-                id="live-buffer-days"
-                type="number"
-                className="input mono"
-                min={0}
-                max={15}
-                value={rules.minBusinessDaysBuffer}
-                onChange={(e) =>
-                  onRulesChange({
-                    ...rules,
-                    minBusinessDaysBuffer: Math.max(0, Number(e.target.value) || 0),
-                  })
-                }
-              />
-            </div>
-
-            <div className="field">
-              <label htmlFor="live-slcc-input">Max SLCC contract (optional)</label>
-              <input
-                id="live-slcc-input"
-                type="number"
-                className="input mono"
-                placeholder="No ceiling"
-                step={500000}
-                min={0}
-                value={rules.maxSlccPhp ?? ''}
-                onChange={(e) => {
-                  const val = e.target.value.trim();
-                  onRulesChange({
-                    ...rules,
-                    maxSlccPhp: val === '' ? null : Math.max(0, Number(val) || 0),
-                  });
-                }}
-              />
+            <div className="eligibility-grid">
+              <div className="field">
+                <label htmlFor="elig-platinum-expiry">PhilGEPS Platinum expiry</label>
+                <input
+                  id="elig-platinum-expiry"
+                  type="date"
+                  className="input mono"
+                  value={eligibility.platinumExpiry}
+                  onChange={(e) =>
+                    onEligibilityChange({ ...eligibility, platinumExpiry: e.target.value })
+                  }
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="elig-mayors-expiry">Mayor&apos;s / Business Permit</label>
+                <input
+                  id="elig-mayors-expiry"
+                  type="date"
+                  className="input mono"
+                  value={eligibility.mayorsPermitExpiry}
+                  onChange={(e) =>
+                    onEligibilityChange({ ...eligibility, mayorsPermitExpiry: e.target.value })
+                  }
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="elig-tax-expiry">BIR Tax Clearance (EO 398)</label>
+                <input
+                  id="elig-tax-expiry"
+                  type="date"
+                  className="input mono"
+                  value={eligibility.taxClearanceExpiry}
+                  onChange={(e) =>
+                    onEligibilityChange({ ...eligibility, taxClearanceExpiry: e.target.value })
+                  }
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="elig-nfcc-expiry">Audited FS / NFCC expiry</label>
+                <input
+                  id="elig-nfcc-expiry"
+                  type="date"
+                  className="input mono"
+                  value={eligibility.nfccExpiry}
+                  onChange={(e) =>
+                    onEligibilityChange({ ...eligibility, nfccExpiry: e.target.value })
+                  }
+                />
+              </div>
             </div>
           </div>
 
@@ -315,17 +498,27 @@ export function PipelineView({
           </div>
 
           <div className="toolbar-group">
-            {hasOpenTenders ? (
-              <button
-                id="toggle-rules-btn"
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => setRulesOpen((v) => !v)}
-              >
-                <SlidersHorizontal size={16} strokeWidth={1.5} />
-                {rulesOpen ? 'Hide rules' : 'Tune rules & SLCC'}
-              </button>
-            ) : null}
+            <button
+              id="toggle-rules-btn"
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => setRulesOpen((v) => !v)}
+            >
+              <SlidersHorizontal size={16} strokeWidth={1.5} />
+              {rulesOpen ? 'Hide rules' : 'Eligibility & rules'}
+            </button>
+
+            <button
+              id="filter-bid-ready-btn"
+              type="button"
+              aria-pressed={onlyBidReady}
+              className={`btn btn-sm ${onlyBidReady ? 'btn-primary' : 'btn-secondary'}`}
+              title="Filter out tenders blocked by expired eligibility documents or 2× SLCC ceiling"
+              onClick={() => setOnlyBidReady((v) => !v)}
+            >
+              <ShieldCheck size={16} strokeWidth={1.5} />
+              Only bid-ready
+            </button>
 
             <select
               id="pipeline-stage-filter"
@@ -387,18 +580,148 @@ export function PipelineView({
               <option value="10000000">&ge; ₱10,000,000</option>
             </select>
 
-            <button
-              id="export-filtered-csv"
-              type="button"
-              className="btn btn-secondary btn-sm"
-              disabled={filteredBids.length === 0}
-              onClick={() => exportCrmReadyCsv(filteredBids, deals, 'philgeps_crm_pipeline.csv')}
-            >
-              <Download size={16} strokeWidth={1.5} />
-              CRM CSV
-            </button>
+            <div className="export-dropdown-wrap" ref={exportMenuRef}>
+              <button
+                id="export-sync-menu-btn"
+                type="button"
+                className="btn btn-secondary btn-sm"
+                aria-expanded={exportMenuOpen}
+                aria-haspopup="menu"
+                onClick={() => setExportMenuOpen((v) => !v)}
+              >
+                <Download size={16} strokeWidth={1.5} />
+                <span>{sheetsCopied ? 'Sheets TSV copied' : 'Sync & Export'}</span>
+                <ChevronDown size={14} strokeWidth={1.5} />
+              </button>
+
+              {exportMenuOpen ? (
+                <div id="export-sync-menu" className="export-dropdown" role="menu">
+                  <button
+                    id="export-filtered-csv"
+                    type="button"
+                    role="menuitem"
+                    className="export-dropdown-item"
+                    disabled={filteredBids.length === 0}
+                    onClick={() => {
+                      exportCrmReadyCsv(filteredBids, deals, 'philgeps_crm_pipeline.csv');
+                      setExportMenuOpen(false);
+                    }}
+                  >
+                    <Download size={15} strokeWidth={1.5} />
+                    <span>CRM CSV ({filteredBids.length})</span>
+                  </button>
+                  <button
+                    id="export-hubspot-csv"
+                    type="button"
+                    role="menuitem"
+                    className="export-dropdown-item"
+                    disabled={filteredBids.length === 0}
+                    onClick={() => {
+                      exportHubSpotDealsCsv(
+                        filteredBids,
+                        deals,
+                        eligibility,
+                        rules.maxSlccPhp,
+                        'philgeps_hubspot_deals.csv'
+                      );
+                      setExportMenuOpen(false);
+                    }}
+                  >
+                    <FileSpreadsheet size={15} strokeWidth={1.5} />
+                    <span>HubSpot / Pipedrive CSV</span>
+                  </button>
+                  <button
+                    id="copy-sheets-tsv-btn"
+                    type="button"
+                    role="menuitem"
+                    className="export-dropdown-item"
+                    disabled={filteredBids.length === 0}
+                    onClick={() => handleCopySheetsTsv(filteredBids)}
+                  >
+                    {sheetsCopied ? (
+                      <Check size={15} strokeWidth={1.5} style={{ color: 'var(--sla-standard)' }} />
+                    ) : (
+                      <Copy size={15} strokeWidth={1.5} />
+                    )}
+                    <span>Copy for Google Sheets</span>
+                  </button>
+                  <div className="sidebar-dropdown-divider" />
+                  <button
+                    id="open-webhook-panel-btn"
+                    type="button"
+                    role="menuitem"
+                    className="export-dropdown-item"
+                    onClick={() => {
+                      setWebhookOpen(true);
+                      setExportMenuOpen(false);
+                    }}
+                  >
+                    <Send size={15} strokeWidth={1.5} />
+                    <span>Push to Webhook...</span>
+                  </button>
+                </div>
+              ) : null}
+            </div>
           </div>
         </div>
+
+        {webhookOpen ? (
+          <form
+            id="webhook-dispatch-panel"
+            className="webhook-panel"
+            onSubmit={handleWebhookSubmit}
+          >
+            <div className="webhook-panel-head">
+              <div>
+                <div className="webhook-panel-title">Webhook push (Slack, Make, Zapier, Teams)</div>
+                <p className="panel-sub" style={{ marginTop: 2 }}>
+                  Relays via same-origin HTTPS proxy with SSRF protection (blocks local &amp;
+                  private IPs).{' '}
+                  {selectedBidsList.length > 0
+                    ? `Dispatching ${selectedBidsList.length} selected bid(s).`
+                    : `Dispatching top ${Math.min(filteredBids.length, 25)} visible bid(s).`}
+                </p>
+              </div>
+              <button
+                id="close-webhook-panel-btn"
+                type="button"
+                className="btn btn-quiet btn-sm"
+                onClick={() => setWebhookOpen(false)}
+                aria-label="Close webhook panel"
+              >
+                <X size={15} strokeWidth={1.5} />
+              </button>
+            </div>
+            <div className="webhook-panel-row">
+              <input
+                id="webhook-url-input"
+                type="url"
+                className="input"
+                placeholder="https://hooks.slack.com/services/... or Make/Zapier HTTPS endpoint"
+                value={effectiveWebhookUrl}
+                onChange={(e) => setWebhookDraftUrl(e.target.value)}
+              />
+              <button
+                id="webhook-send-btn"
+                type="submit"
+                className="btn btn-primary btn-sm"
+                disabled={webhookBusy || filteredBids.length === 0}
+              >
+                <Send size={15} strokeWidth={1.5} />
+                <span>{webhookBusy ? 'Sending...' : 'Push queue'}</span>
+              </button>
+            </div>
+            {webhookFeedback ? (
+              <div
+                id="webhook-status-msg"
+                role="status"
+                className={`webhook-status ${webhookFeedback.kind === 'ok' ? 'ok' : 'err'}`}
+              >
+                {webhookFeedback.text}
+              </div>
+            ) : null}
+          </form>
+        ) : null}
 
         {filteredBids.length === 0 ? (
           <div className="empty-state">No bids match the active filters</div>
@@ -431,6 +754,14 @@ export function PipelineView({
                   const deal = deals[key];
                   const stage = deal?.stage ?? 'New';
                   const prog = deal ? checklistProgress(deal.checklist) : null;
+                  const assessment = assessmentByKey.get(key);
+                  const slccStatus = assessment?.slccStatus ?? bid.slcc_status;
+                  const showSlccBadge =
+                    slccStatus &&
+                    slccStatus !== 'UNCONFIGURED' &&
+                    (slccStatus !== 'EXEMPT_AMP' ||
+                      (rules.maxSlccPhp !== null && rules.maxSlccPhp > 0) ||
+                      bid.slcc_status === 'EXEMPT_AMP');
                   const isSelected =
                     selectedBid?.bid_reference_no === bid.bid_reference_no &&
                     selectedBid?.source_system === bid.source_system;
@@ -487,14 +818,42 @@ export function PipelineView({
                           {bid.procurement_category} &middot; {bid.line_item_count} item
                           {bid.line_item_count === 1 ? '' : 's'}
                         </div>
-                        {bid.slcc_status && bid.slcc_status !== 'UNCONFIGURED' ? (
-                          <span className={`slcc-chip slcc-${bid.slcc_status}`}>
-                            {bid.slcc_status === 'ELIGIBLE'
-                              ? 'SLCC Eligible'
-                              : bid.slcc_status === 'NEEDS_JV'
-                                ? 'Needs JV (>2× SLCC)'
-                                : 'AMP · SLCC N/A'}
-                          </span>
+                        {(showSlccBadge ||
+                          (assessment &&
+                            (assessment.docBlockers.length > 0 ||
+                              assessment.docWarningsSoon.length > 0))) ? (
+                          <div className="chip-row">
+                            {showSlccBadge ? (
+                              <span className={`slcc-chip slcc-${slccStatus}`}>
+                                {slccStatus === 'ELIGIBLE'
+                                  ? 'SLCC Eligible'
+                                  : slccStatus === 'NEEDS_JV'
+                                    ? 'Needs JV (>2× SLCC)'
+                                    : 'AMP · SLCC exempt'}
+                              </span>
+                            ) : null}
+                            {assessment && assessment.docBlockers.length > 0 ? (
+                              <span
+                                className="slcc-chip elig-chip-blocked"
+                                title={assessment.docBlockers
+                                  .map((d) => `${d.label} expires ${d.expiryDate} (before ${d.closingDate})`)
+                                  .join('; ')}
+                              >
+                                {assessment.docBlockers.length === 1
+                                  ? `${assessment.docBlockers[0].label} expires before close`
+                                  : `${assessment.docBlockers.length} docs expire before close`}
+                              </span>
+                            ) : assessment && assessment.docWarningsSoon.length > 0 ? (
+                              <span
+                                className="slcc-chip elig-chip-warn"
+                                title={assessment.docWarningsSoon
+                                  .map((d) => `${d.label} expires ${d.expiryDate} (${d.daysUntilExpiryFromClose}d after close)`)
+                                  .join('; ')}
+                              >
+                                {assessment.docWarningsSoon[0].label} expires soon
+                              </span>
+                            ) : null}
+                          </div>
                         ) : null}
                       </td>
                       <td style={{ whiteSpace: 'nowrap' }}>

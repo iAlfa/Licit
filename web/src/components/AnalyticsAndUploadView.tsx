@@ -1,9 +1,13 @@
 import { useRef, useState } from 'react';
-import { ArrowRight, FileSpreadsheet, Play, RotateCcw, Upload } from 'lucide-react';
+import { ArrowRight, FileSpreadsheet, Link2, Play, RotateCcw, Upload } from 'lucide-react';
 import type { PipelineMetrics, TriageBundle } from '../types';
 import { VERTICAL_PRESETS } from '../lib/presets';
 import { runBrowserTriage } from '../lib/philgepsEngine';
-import { validateCsvUploadFiles } from '../lib/security';
+import {
+  MAX_CSV_FILE_BYTES,
+  normalizeRemoteCsvUrl,
+  validateCsvUploadFiles,
+} from '../lib/security';
 import { KpiStrip } from './KpiStrip';
 import type { SlaFilter } from './PipelineView';
 
@@ -267,6 +271,8 @@ export function UploadView({ isCustomUpload, onBundleProduced, onResetDemo }: Up
   const [asOfDate, setAsOfDate] = useState<string>('2026-07-15');
   const [historicalReplay, setHistoricalReplay] = useState<boolean>(true);
   const [isRunning, setIsRunning] = useState(false);
+  const [remoteUrl, setRemoteUrl] = useState('');
+  const [isFetchingUrl, setIsFetchingUrl] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const handlePresetChange = (nextId: string) => {
@@ -288,6 +294,43 @@ export function UploadView({ isCustomUpload, onBundleProduced, onResetDemo }: Up
     }
     setErrorMsg(null);
     setSelectedFiles(res.csvFiles);
+  };
+
+  const handleFetchRemoteCsv = async () => {
+    const urlCheck = normalizeRemoteCsvUrl(remoteUrl);
+    if (!urlCheck.ok) {
+      setErrorMsg(urlCheck.error);
+      return;
+    }
+    setIsFetchingUrl(true);
+    setErrorMsg(null);
+    try {
+      const res = await fetch(urlCheck.fetchUrl, { signal: AbortSignal.timeout(15000) });
+      if (!res.ok) {
+        setErrorMsg(`Remote link returned HTTP ${res.status}. Ensure the sheet or CSV URL is published for public read.`);
+        return;
+      }
+      const lenHeader = Number(res.headers.get('content-length') || '0');
+      if (lenHeader > MAX_CSV_FILE_BYTES) {
+        setErrorMsg('Remote CSV exceeds the 50 MB browser limit.');
+        return;
+      }
+      const text = await res.text();
+      if (!text.trim() || text.length > MAX_CSV_FILE_BYTES) {
+        setErrorMsg('Remote CSV is empty or exceeds the 50 MB browser limit.');
+        return;
+      }
+      if (text.trimStart().startsWith('<!doctype html') || text.trimStart().startsWith('<html')) {
+        setErrorMsg('Link returned an HTML login page instead of raw CSV. Share/publish the Google Sheet to web as CSV first.');
+        return;
+      }
+      const fetchedFile = new File([text], urlCheck.suggestedName, { type: 'text/csv' });
+      setSelectedFiles([fetchedFile]);
+    } catch {
+      setErrorMsg('Could not fetch remote CSV URL (check network access or CORS / sharing permissions).');
+    } finally {
+      setIsFetchingUrl(false);
+    }
   };
 
   const handleRunTriage = async () => {
@@ -320,8 +363,8 @@ export function UploadView({ isCustomUpload, onBundleProduced, onResetDemo }: Up
         <div>
           <h2 className="panel-title">Run triage on your own PhilGEPS CSV exports</h2>
           <p className="panel-sub">
-            Processed locally in your browser with no file upload limit; files never leave your
-            machine
+            Processed locally in your browser (up to 50 MB/file, 100 MB combined); files never leave
+            your machine
           </p>
         </div>
         {isCustomUpload ? (
@@ -380,6 +423,33 @@ export function UploadView({ isCustomUpload, onBundleProduced, onResetDemo }: Up
               </div>
             ) : null}
           </div>
+
+          <div className="remote-feed-bar">
+            <label htmlFor="remote-csv-url" className="remote-feed-label">
+              Or load from a published Google Sheet / HTTPS CSV link
+            </label>
+            <div className="remote-feed-row">
+              <input
+                id="remote-csv-url"
+                type="url"
+                className="input"
+                placeholder="https://docs.google.com/spreadsheets/d/..."
+                value={remoteUrl}
+                onChange={(e) => setRemoteUrl(e.target.value)}
+              />
+              <button
+                id="fetch-remote-csv-btn"
+                type="button"
+                className="btn btn-secondary"
+                disabled={isFetchingUrl || !remoteUrl.trim()}
+                onClick={handleFetchRemoteCsv}
+              >
+                <Link2 size={16} strokeWidth={1.5} />
+                {isFetchingUrl ? 'Loading' : 'Load link'}
+              </button>
+            </div>
+          </div>
+
           {errorMsg ? <div className="error-box">{errorMsg}</div> : null}
         </div>
 

@@ -1,6 +1,13 @@
 import { useEffect, useState } from 'react';
-import { Calendar, Check, Copy, FileSpreadsheet, Printer, X } from 'lucide-react';
-import type { DealChecklist, DealStage, DealWorkflowState, QualifiedBid } from '../types';
+import { Calendar, Check, Copy, FileSpreadsheet, Printer, ShieldAlert, Table2, X } from 'lucide-react';
+import type {
+  DealChecklist,
+  DealStage,
+  DealWorkflowState,
+  EligibilityProfile,
+  QualifiedBid,
+} from '../types';
+import { evaluateBidEligibility } from '../lib/eligibility';
 import { formatPhp } from '../lib/presets';
 import {
   CHECKLIST_ITEMS,
@@ -11,12 +18,15 @@ import {
   defaultDealState,
   downloadBidCalendarInvite,
   exportCrmReadyCsv,
+  formatGoogleSheetsTsv,
   formatSalesBrief,
 } from '../lib/workflow';
 
 interface BidDrawerProps {
   bid: QualifiedBid | null;
   dealState: DealWorkflowState | null;
+  eligibility?: EligibilityProfile;
+  maxSlccPhp?: number | null;
   onUpdateDeal: (key: string, patch: Partial<DealWorkflowState>) => void;
   onClose: () => void;
 }
@@ -38,8 +48,16 @@ function parseScoreBreakdown(breakdown: string): Array<{ label: string; score: n
   });
 }
 
-export function BidDrawer({ bid, dealState, onUpdateDeal, onClose }: BidDrawerProps) {
+export function BidDrawer({
+  bid,
+  dealState,
+  eligibility,
+  maxSlccPhp = null,
+  onUpdateDeal,
+  onClose,
+}: BidDrawerProps) {
   const [copiedBrief, setCopiedBrief] = useState(false);
+  const [copiedSheets, setCopiedSheets] = useState(false);
 
   useEffect(() => {
     if (!bid) return;
@@ -56,6 +74,12 @@ export function BidDrawer({ bid, dealState, onUpdateDeal, onClose }: BidDrawerPr
   const state = dealState ?? defaultDealState();
   const progress = checklistProgress(state.checklist);
   const breakdownItems = parseScoreBreakdown(bid.score_breakdown);
+  const assessment = evaluateBidEligibility(bid, eligibility, maxSlccPhp);
+  const showSlccBadge =
+    assessment.slccStatus !== 'UNCONFIGURED' &&
+    (assessment.slccStatus !== 'EXEMPT_AMP' ||
+      (maxSlccPhp !== null && maxSlccPhp > 0) ||
+      bid.slcc_status === 'EXEMPT_AMP');
 
   const handleToggleChecklist = (field: keyof DealChecklist) => {
     onUpdateDeal(key, {
@@ -72,6 +96,17 @@ export function BidDrawer({ bid, dealState, onUpdateDeal, onClose }: BidDrawerPr
       await navigator.clipboard.writeText(text);
       setCopiedBrief(true);
       setTimeout(() => setCopiedBrief(false), 1800);
+    } catch {
+      // Clipboard fallback
+    }
+  };
+
+  const handleCopySheetsRow = async () => {
+    const tsv = formatGoogleSheetsTsv([bid], { [key]: state }, eligibility, maxSlccPhp, true);
+    try {
+      await navigator.clipboard.writeText(tsv);
+      setCopiedSheets(true);
+      setTimeout(() => setCopiedSheets(false), 1800);
     } catch {
       // Clipboard fallback
     }
@@ -97,13 +132,20 @@ export function BidDrawer({ bid, dealState, onUpdateDeal, onClose }: BidDrawerPr
               <span className="cell-meta" style={{ marginTop: 0 }}>
                 {bid.source_system}
               </span>
-              {bid.slcc_status && bid.slcc_status !== 'UNCONFIGURED' ? (
-                <span className={`slcc-chip slcc-${bid.slcc_status}`} style={{ marginTop: 0 }}>
-                  {bid.slcc_status === 'ELIGIBLE'
+              {showSlccBadge ? (
+                <span className={`slcc-chip slcc-${assessment.slccStatus}`} style={{ marginTop: 0 }}>
+                  {assessment.slccStatus === 'ELIGIBLE'
                     ? 'SLCC Eligible'
-                    : bid.slcc_status === 'NEEDS_JV'
+                    : assessment.slccStatus === 'NEEDS_JV'
                       ? 'Exceeds 2× SLCC (JV)'
-                      : 'AMP · SLCC N/A'}
+                      : 'AMP · SLCC exempt'}
+                </span>
+              ) : null}
+              {assessment.docBlockers.length > 0 ? (
+                <span className="slcc-chip elig-chip-blocked" style={{ marginTop: 0 }}>
+                  {assessment.docBlockers.length === 1
+                    ? `${assessment.docBlockers[0].label} expires before close`
+                    : `${assessment.docBlockers.length} docs expire before close`}
                 </span>
               ) : null}
             </div>
@@ -147,6 +189,20 @@ export function BidDrawer({ bid, dealState, onUpdateDeal, onClose }: BidDrawerPr
                 <Copy size={16} strokeWidth={1.5} />
               )}
               <span>{copiedBrief ? 'Copied' : 'Copy brief'}</span>
+            </button>
+            <button
+              id="drawer-copy-sheets-btn"
+              type="button"
+              className="handoff-btn"
+              onClick={handleCopySheetsRow}
+              title="Copy sanitized TSV row for Google Sheets"
+            >
+              {copiedSheets ? (
+                <Check size={16} strokeWidth={1.5} style={{ color: 'var(--sla-standard)' }} />
+              ) : (
+                <Table2 size={16} strokeWidth={1.5} />
+              )}
+              <span>{copiedSheets ? 'Sheets copied' : 'Copy for Sheets'}</span>
             </button>
             <button
               id="drawer-crm-csv-btn"
@@ -254,6 +310,28 @@ export function BidDrawer({ bid, dealState, onUpdateDeal, onClose }: BidDrawerPr
                 {progress.done}/{progress.total} ready ({progress.pct}%)
               </span>
             </div>
+            {assessment.docBlockers.length > 0 || assessment.docWarningsSoon.length > 0 ? (
+              <div
+                id="drawer-eligibility-alert"
+                className={`drawer-elig-alert ${assessment.docBlockers.length > 0 ? 'blocked' : 'warn'}`}
+              >
+                <ShieldAlert size={15} strokeWidth={1.6} style={{ flexShrink: 0, marginTop: 1 }} />
+                <div>
+                  {assessment.docBlockers.map((d) => (
+                    <div key={d.docKey}>
+                      <strong>{d.label}</strong> expires <span className="mono">{d.expiryDate}</span>{' '}
+                      (before close <span className="mono">{d.closingDate}</span>)
+                    </div>
+                  ))}
+                  {assessment.docWarningsSoon.map((d) => (
+                    <div key={d.docKey}>
+                      <strong>{d.label}</strong> expires <span className="mono">{d.expiryDate}</span>{' '}
+                      ({d.daysUntilExpiryFromClose}d after close)
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
             <div className="chart-track">
               <div
                 className="chart-fill"

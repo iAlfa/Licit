@@ -23,10 +23,19 @@ export interface DealWorkflowState {
   updatedAt: string;
 }
 
+export interface EligibilityProfile {
+  platinumExpiry: string;
+  mayorsPermitExpiry: string;
+  taxClearanceExpiry: string;
+  nfccExpiry: string;
+}
+
 export interface WorkspaceStore {
   version: 1;
   theme: ThemeMode;
   sidebarCollapsed?: boolean;
+  eligibility?: EligibilityProfile;
+  webhookUrl?: string;
   deals: Record<string, DealWorkflowState>;
 }
 

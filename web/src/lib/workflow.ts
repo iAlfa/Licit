@@ -3,11 +3,13 @@ import type {
   DealChecklist,
   DealStage,
   DealWorkflowState,
+  EligibilityProfile,
   LiveRulesConfig,
   QualifiedBid,
   VerticalPreset,
   WorkspaceStore,
 } from '../types';
+import { emptyEligibilityProfile, evaluateBidEligibility } from './eligibility';
 import {
   PHILIPPINE_HOLIDAYS_2026,
   PREFERRED_MODES,
@@ -19,6 +21,7 @@ import {
   escapeIcsText,
   parseWorkspaceBackupJson,
   sanitizeIcsSingleLine,
+  sanitizeSpreadsheetCell,
   sanitizeSpreadsheetRow,
 } from './security';
 
@@ -75,17 +78,26 @@ export function checklistProgress(checklist: DealChecklist): { done: number; tot
   return { done, total: vals.length, pct: Math.round((done / vals.length) * 100) };
 }
 
+function emptyStore(): WorkspaceStore {
+  return {
+    version: 1,
+    theme: 'system',
+    sidebarCollapsed: false,
+    eligibility: emptyEligibilityProfile(),
+    webhookUrl: '',
+    deals: {},
+  };
+}
+
 export function loadWorkspaceStore(): WorkspaceStore {
   try {
     const raw = localStorage.getItem(WORKSPACE_STORAGE_KEY);
-    if (!raw) return { version: 1, theme: 'system', sidebarCollapsed: false, deals: {} };
+    if (!raw) return emptyStore();
     const parsed = parseWorkspaceBackupJson(raw);
-    if (!parsed.ok) {
-      return { version: 1, theme: 'system', sidebarCollapsed: false, deals: {} };
-    }
+    if (!parsed.ok) return emptyStore();
     return parsed.store;
   } catch {
-    return { version: 1, theme: 'system', sidebarCollapsed: false, deals: {} };
+    return emptyStore();
   }
 }
 
@@ -244,6 +256,185 @@ export function exportCrmReadyCsv(
   const safeRows = rows.map((row) => sanitizeSpreadsheetRow(row));
   const csv = Papa.unparse(safeRows);
   downloadBlob(csv, 'text/csv;charset=utf-8;', filename);
+}
+
+export function exportHubSpotDealsCsv(
+  bids: QualifiedBid[],
+  deals: Record<string, DealWorkflowState>,
+  eligibility: EligibilityProfile | undefined,
+  maxSlccPhp: number | null,
+  filename = 'philgeps_hubspot_deals.csv'
+): void {
+  const rows = bids.map((b) => {
+    const d = deals[bidKey(b)] ?? defaultDealState();
+    const prog = checklistProgress(d.checklist);
+    const elig = evaluateBidEligibility(b, eligibility, maxSlccPhp);
+    const closeDateIso = /^\d{4}-\d{2}-\d{2}/.exec(b.closing_datetime_pht)?.[0] ?? b.closing_datetime_pht;
+    const complianceNote = elig.summaryBadge ?? (elig.isBidReady ? 'Bid-Ready' : 'Review Compliance');
+    return {
+      'Deal Name': `[PhilGEPS #${b.bid_reference_no}] ${b.notice_title}`,
+      Pipeline: 'PhilGEPS GovTech Sales',
+      'Deal Stage': d.stage,
+      Amount: b.abc_php,
+      'Close Date': closeDateIso,
+      'Associated Company': b.procuring_entity,
+      'Philippine Region': b.region,
+      'Procurement Mode': b.procurement_mode,
+      'Deal Owner': d.owner || 'Unassigned',
+      'SLA Tier': b.sla_tier,
+      'Business Days Remaining': b.business_days_remaining,
+      'Lead Score': b.lead_score,
+      'RA 9184 Readiness %': prog.pct,
+      'Compliance Status': complianceNote,
+      'PhilGEPS Ref ID': b.bid_reference_no,
+      'Source Portal': b.source_system,
+      Description: d.notes || b.recommended_action,
+    };
+  });
+  const safeRows = rows.map((row) => sanitizeSpreadsheetRow(row));
+  const csv = Papa.unparse(safeRows);
+  downloadBlob(csv, 'text/csv;charset=utf-8;', filename);
+}
+
+export function formatGoogleSheetsTsv(
+  bids: QualifiedBid[],
+  deals: Record<string, DealWorkflowState>,
+  eligibility: EligibilityProfile | undefined,
+  maxSlccPhp: number | null,
+  includeHeader = true
+): string {
+  const headers = [
+    'SLA Tier',
+    'Biz Days Left',
+    'Score',
+    'Ref ID',
+    'Portal',
+    'Procuring Entity',
+    'Region',
+    'Notice Title',
+    'Procurement Mode',
+    'ABC (PHP)',
+    'Closing PHT',
+    'Stage',
+    'Owner',
+    'Compliance Status',
+    'RA 9184 Ready',
+  ];
+
+  const tsvCell = (v: unknown) =>
+    String(sanitizeSpreadsheetCell(v)).replace(/[\t\r\n]+/g, ' ').trim();
+
+  const lines: string[] = [];
+  if (includeHeader) lines.push(headers.join('\t'));
+
+  for (const b of bids) {
+    const d = deals[bidKey(b)] ?? defaultDealState();
+    const prog = checklistProgress(d.checklist);
+    const elig = evaluateBidEligibility(b, eligibility, maxSlccPhp);
+    const statusText = elig.summaryBadge ?? (elig.isBidReady ? 'Bid-Ready' : 'Review');
+    lines.push(
+      [
+        b.sla_tier,
+        b.business_days_remaining,
+        b.lead_score,
+        b.bid_reference_no,
+        b.source_system,
+        b.procuring_entity,
+        b.region,
+        b.notice_title,
+        b.procurement_mode,
+        b.abc_php,
+        b.closing_datetime_pht,
+        d.stage,
+        d.owner || 'Unassigned',
+        statusText,
+        `${prog.done}/${prog.total}`,
+      ]
+        .map(tsvCell)
+        .join('\t')
+    );
+  }
+  return lines.join('\n');
+}
+
+export async function pushBidsToWebhook(
+  webhookUrl: string,
+  bids: QualifiedBid[],
+  deals: Record<string, DealWorkflowState>,
+  eligibility: EligibilityProfile | undefined,
+  maxSlccPhp: number | null
+): Promise<{ ok: true; status: number } | { ok: false; error: string }> {
+  const sample = bids.slice(0, 15);
+  const totalAbc = bids.reduce((sum, b) => sum + b.abc_php, 0);
+  const host = (() => {
+    try {
+      return new URL(webhookUrl).hostname.toLowerCase();
+    } catch {
+      return '';
+    }
+  })();
+
+  const isSlackOrMattermost = host.includes('slack.com') || host.includes('mattermost');
+
+  const lines = sample.map((b) => {
+    const d = deals[bidKey(b)] ?? defaultDealState();
+    const elig = evaluateBidEligibility(b, eligibility, maxSlccPhp);
+    const flag = elig.summaryBadge ? ` · _${elig.summaryBadge}_` : '';
+    const titleShort = b.notice_title.length > 84 ? `${b.notice_title.slice(0, 81)}...` : b.notice_title;
+    return `• *[${b.sla_tier} ${b.business_days_remaining}d]* #${b.bid_reference_no} (${formatPhp(b.abc_php)}) — *${b.procuring_entity}*: ${titleShort} [${d.stage}${flag}]`;
+  });
+
+  const payload = isSlackOrMattermost
+    ? {
+        text: `*PhilGEPS Bid Triage Dispatch* (${bids.length} qualified bids · ${formatPhp(totalAbc)} total ABC)\n${lines.join('\n')}`,
+      }
+    : {
+        source: 'philgeps-b2b-triage',
+        dispatched_at_utc: new Date().toISOString(),
+        summary: {
+          count: bids.length,
+          total_abc_php: totalAbc,
+        },
+        bids: sample.map((b) => {
+          const d = deals[bidKey(b)] ?? defaultDealState();
+          const elig = evaluateBidEligibility(b, eligibility, maxSlccPhp);
+          return {
+            ref_id: b.bid_reference_no,
+            portal: b.source_system,
+            sla_tier: b.sla_tier,
+            business_days_remaining: b.business_days_remaining,
+            lead_score: b.lead_score,
+            abc_php: b.abc_php,
+            procuring_entity: b.procuring_entity,
+            region: b.region,
+            notice_title: b.notice_title,
+            closing_datetime_pht: b.closing_datetime_pht,
+            procurement_mode: b.procurement_mode,
+            stage: d.stage,
+            owner: d.owner || 'Unassigned',
+            is_bid_ready: elig.isBidReady,
+            compliance_alert: elig.summaryBadge,
+          };
+        }),
+      };
+
+  try {
+    const res = await fetch('/api/webhook', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ webhookUrl, payload }),
+    });
+    const data = (await res.json().catch(() => ({}))) as { ok?: boolean; status?: number; error?: string };
+    if (!res.ok || !data.ok) {
+      return { ok: false, error: data.error || `Webhook relay returned HTTP ${res.status}` };
+    }
+    return { ok: true, status: data.status ?? res.status };
+  } catch {
+    return {
+      ok: false,
+      error: 'Could not reach /api/webhook relay (available on deployed Vercel environment).',
+    };
+  }
 }
 
 export function downloadWorkspaceBackup(store: WorkspaceStore): void {

@@ -1,0 +1,112 @@
+name: Weekday PhilGEPS Triage Intake
+
+on:
+  schedule:
+    # 23:30 UTC Sunday–Thursday == 07:30 Asia/Manila Monday–Friday
+    - cron: '30 23 * * 0-4'
+  workflow_dispatch:
+    inputs:
+      as_of_date:
+        description: 'Optional YYYY-MM-DD PHT cutoff (leave empty for live Asia/Manila clock)'
+        required: false
+        default: ''
+      historical_replay:
+        description: 'Enable historical replay mode'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  triage:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+
+      - name: Fetch optional remote CSV feeds (Google Sheets / open data)
+        if: ${{ vars.PHILGEPS_FEED_URLS != '' }}
+        env:
+          FEED_URLS: ${{ vars.PHILGEPS_FEED_URLS }}
+        run: |
+          python3 - << 'EOF'
+          import os, urllib.request, hashlib
+          from pathlib import Path
+
+          raw_dir = Path("data/raw")
+          raw_dir.mkdir(parents=True, exist_ok=True)
+          urls = [u.strip() for u in os.environ.get("FEED_URLS", "").splitlines() if u.strip()]
+          for idx, u in enumerate(urls, start=1):
+              if not u.startswith("https://"):
+                  raise ValueError(f"Non-HTTPS feed URL blocked: {u}")
+              req = urllib.request.Request(u, headers={"User-Agent": "PhilGEPS-Weekday-Intake/1.0"})
+              with urllib.request.urlopen(req, timeout=30) as resp:
+                  content = resp.read(50 * 1024 * 1024 + 1)
+                  if len(content) > 50 * 1024 * 1024:
+                      raise ValueError(f"Feed {u} exceeds 50 MB limit")
+              digest = hashlib.sha256(u.encode()).hexdigest()[:8]
+              (raw_dir / f"feed_{idx}_{digest}.csv").write_bytes(content)
+              print(f"Fetched {u} ({len(content)} bytes)")
+          EOF
+
+      - name: Run deterministic triage & bundle export (skip scheduled overwrite if only Q3 showcase slices exist)
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_AS_OF: ${{ inputs.as_of_date }}
+          INPUT_REPLAY: ${{ inputs.historical_replay }}
+          HAS_FEEDS: ${{ vars.PHILGEPS_FEED_URLS != '' }}
+        run: |
+          python3 - << 'EOF'
+          import os, subprocess, sys
+          from pathlib import Path
+
+          csvs = sorted(p.name for p in Path("data/raw").glob("*.csv"))
+          sample_only = set(csvs).issubset({
+              "mphilgeps_2026_q3_sample.csv",
+              "philgeps_1_5_2026_q3_sample.csv",
+          })
+
+          if os.environ["EVENT_NAME"] == "schedule" and sample_only and os.environ["HAS_FEEDS"] != "true":
+              print("No live feeds or new CSV drops found in data/raw/; keeping verified Q3 showcase intact.")
+              sys.exit(0)
+
+          cmd = [
+              sys.executable, "-m", "src.run_pipeline",
+              "--input", "data/raw",
+              "--config", "config/supplier_profile.yaml",
+              "--output-dir", "outputs",
+          ]
+          if os.environ.get("INPUT_AS_OF"):
+              cmd += ["--as-of-date", os.environ["INPUT_AS_OF"]]
+          if os.environ.get("INPUT_REPLAY") == "true":
+              cmd += ["--historical-replay"]
+
+          subprocess.run(cmd, check=True)
+          subprocess.run([sys.executable, "-m", "src.export_web_bundle"], check=True)
+          EOF
+
+      - name: Verify QA test suite passes
+        run: pytest -q
+
+      - name: Commit updated pipeline outputs and web bundle if changed
+        run: |
+          if git status --porcelain outputs/ web/public/data/ web/public/downloads/ | grep -q .; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add outputs/ web/public/data/ web/public/downloads/
+            git commit -m "chore: update weekday PhilGEPS triage bundle"
+            git push
+          else
+            echo "No output changes to commit."
+          fi
