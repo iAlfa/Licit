@@ -101,6 +101,8 @@ export default function App() {
 
   // First-time landing state: start at Welcome vertical selector before entering workspace
   const [enteredWorkspace, setEnteredWorkspace] = useState<boolean>(false);
+  const [welcomeTransition, setWelcomeTransition] = useState<'idle' | 'entering' | 'leaving'>('idle');
+  const [welcomeSlide, setWelcomeSlide] = useState<number>(0);
   const [activeView, setActiveView] = useState<ActiveView>('overview');
   const [slaFilter, setSlaFilter] = useState<SlaFilter>('ALL');
   const [selectedBid, setSelectedBid] = useState<QualifiedBid | null>(null);
@@ -115,6 +117,21 @@ export default function App() {
 
   const restoreInputRef = useRef<HTMLInputElement | null>(null);
   const toolsMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (enteredWorkspace) return;
+    const id = window.setInterval(() => {
+      setWelcomeSlide((prev) => (prev + 1) % 3);
+    }, 5500);
+    return () => window.clearInterval(id);
+  }, [enteredWorkspace]);
+
+  useEffect(() => {
+    if (welcomeTransition === 'idle') return;
+    const ms = welcomeTransition === 'leaving' ? 480 : 420;
+    const id = window.setTimeout(() => setWelcomeTransition('idle'), ms);
+    return () => window.clearTimeout(id);
+  }, [welcomeTransition]);
 
   const commitWorkspace = (updater: (prev: WorkspaceStore) => WorkspaceStore) => {
     const next = updater(workspaceRef.current);
@@ -261,15 +278,19 @@ export default function App() {
         theme={workspace.theme}
         onThemeChange={handleThemeChange}
         initialSlccPhp={rules.maxSlccPhp}
+        className={welcomeTransition === 'entering' ? 'welcome-entering' : ''}
+        activeSlide={welcomeSlide}
         onSelectVertical={(nextRules) => {
           setRules(nextRules);
           setSlaFilter('ALL');
           setSelectedBid(null);
           setActiveView('overview');
+          setWelcomeTransition('leaving');
           setEnteredWorkspace(true);
         }}
         onGoToUpload={() => {
           setActiveView('upload');
+          setWelcomeTransition('leaving');
           setEnteredWorkspace(true);
         }}
       />
@@ -413,25 +434,31 @@ export default function App() {
   const isCollapsed = Boolean(workspace.sidebarCollapsed);
 
   return (
-    <div className={`app-layout ${isCollapsed ? 'sidebar-collapsed' : ''}`}>
+    <>
       <div
-        className={`sidebar-backdrop ${mobileMenuOpen ? 'visible' : ''}`}
-        aria-hidden="true"
-        onClick={() => setMobileMenuOpen(false)}
-      />
+        className={`app-layout ${isCollapsed ? 'sidebar-collapsed' : ''} ${
+          welcomeTransition === 'leaving' ? 'workspace-entering' : ''
+        }`.trim()}
+      >
+        <div
+          className={`sidebar-backdrop ${mobileMenuOpen ? 'visible' : ''}`}
+          aria-hidden="true"
+          onClick={() => setMobileMenuOpen(false)}
+        />
 
-      <aside className={`sidebar ${mobileMenuOpen ? 'mobile-open' : ''}`} aria-label="Workspace navigation">
-        <div className="sidebar-brand">
-          <button
-            id="brand-home-btn"
-            type="button"
-            className="sidebar-brand-btn"
-            title="All verticals (Landing screen)"
-            onClick={() => {
-              setMobileMenuOpen(false);
-              setEnteredWorkspace(false);
-            }}
-          >
+        <aside className={`sidebar ${mobileMenuOpen ? 'mobile-open' : ''}`} aria-label="Workspace navigation">
+          <div className="sidebar-brand">
+            <button
+              id="brand-home-btn"
+              type="button"
+              className="sidebar-brand-btn"
+              title="All verticals (Landing screen)"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                setWelcomeTransition('entering');
+                setEnteredWorkspace(false);
+              }}
+            >
             <span className="brand-glyph" aria-hidden="true">
               <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
                 <path
@@ -870,5 +897,18 @@ export default function App() {
         onClose={() => setSelectedBid(null)}
       />
     </div>
+    {welcomeTransition === 'leaving' ? (
+      <WelcomeView
+        bundle={sourceBundle ?? activeBundle}
+        theme={workspace.theme}
+        onThemeChange={handleThemeChange}
+        initialSlccPhp={rules.maxSlccPhp}
+        activeSlide={welcomeSlide}
+        className="welcome-leaving"
+        onSelectVertical={() => {}}
+        onGoToUpload={() => {}}
+      />
+    ) : null}
+    </>
   );
 }

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   ChevronDown,
@@ -13,6 +13,12 @@ import type { LiveRulesConfig, ThemeMode, TriageBundle } from '../types';
 import { VERTICAL_PRESETS } from '../lib/presets';
 import { triageCompactOpenTenders } from '../lib/philgepsEngine';
 
+const WELCOME_SLIDES = [
+  '/media/ph-civic.webp',
+  '/media/ph-infra.webp',
+  '/media/ph-skyline.webp',
+] as const;
+
 interface WelcomeViewProps {
   bundle: TriageBundle;
   theme: ThemeMode;
@@ -20,6 +26,8 @@ interface WelcomeViewProps {
   initialSlccPhp: number | null;
   onSelectVertical: (rules: LiveRulesConfig) => void;
   onGoToUpload: () => void;
+  className?: string;
+  activeSlide?: number;
 }
 
 function formatCompactPhp(amount: number): string {
@@ -36,6 +44,8 @@ export function WelcomeView({
   initialSlccPhp,
   onSelectVertical,
   onGoToUpload,
+  className = '',
+  activeSlide: controlledSlide,
 }: WelcomeViewProps) {
   const [customizeOpen, setCustomizeOpen] = useState(false);
   const [customMinAbc, setCustomMinAbc] = useState<string>('');
@@ -43,6 +53,17 @@ export function WelcomeView({
   const [customSlcc, setCustomSlcc] = useState<string>(
     initialSlccPhp ? String(initialSlccPhp) : ''
   );
+  const [internalSlide, setInternalSlide] = useState<number>(0);
+
+  useEffect(() => {
+    if (controlledSlide !== undefined) return;
+    const id = window.setInterval(() => {
+      setInternalSlide((prev) => (prev + 1) % WELCOME_SLIDES.length);
+    }, 5500);
+    return () => window.clearInterval(id);
+  }, [controlledSlide]);
+
+  const activeSlide = (controlledSlide ?? internalSlide) % WELCOME_SLIDES.length;
 
   // Compute live qualified count & pipeline total for each vertical from open_tenders
   const presetStats = useMemo(() => {
@@ -85,26 +106,18 @@ export function WelcomeView({
   };
 
   return (
-    <div className="welcome-shell">
+    <div className={`welcome-shell ${className}`.trim()}>
       <div className="welcome-bg-stage" aria-hidden="true">
-        <img
-          src="/media/ph-civic.webp"
-          alt=""
-          className="welcome-bg-slide welcome-bg-slide-1"
-          decoding="async"
-        />
-        <img
-          src="/media/ph-infra.webp"
-          alt=""
-          className="welcome-bg-slide welcome-bg-slide-2"
-          decoding="async"
-        />
-        <img
-          src="/media/ph-skyline.webp"
-          alt=""
-          className="welcome-bg-slide welcome-bg-slide-3"
-          decoding="async"
-        />
+        {WELCOME_SLIDES.map((src, idx) => (
+          <img
+            key={src}
+            src={src}
+            alt=""
+            className={`welcome-bg-slide welcome-bg-slide-${idx + 1} ${idx === activeSlide ? 'active' : ''}`}
+            loading="eager"
+            decoding="async"
+          />
+        ))}
         <div className="welcome-bg-veil" />
       </div>
       <header className="welcome-topbar">
