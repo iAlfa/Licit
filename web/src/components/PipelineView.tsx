@@ -6,6 +6,7 @@ import {
   Download,
   FileCode,
   FileSpreadsheet,
+  HelpCircle,
   RotateCcw,
   Send,
   ShieldAlert,
@@ -43,6 +44,58 @@ import {
 
 export type SlaFilter = 'ALL' | SlaTier;
 export type StageFilter = 'ALL' | 'HIDE_NOBID' | DealStage;
+type PipelineColKey = 'rank' | 'window' | 'score' | 'refId' | 'entity' | 'notice' | 'stage' | 'budget';
+
+const PIPELINE_COL_HELP: Array<{
+  key: PipelineColKey;
+  label: string;
+  num?: boolean;
+  help: string;
+}> = [
+  {
+    key: 'rank',
+    label: 'Rank',
+    num: true,
+    help: 'Queue priority order: 1) SLA window (Critical → High → Standard), 2) Lead Score (high to low), 3) Fewer business days remaining, 4) Higher ABC budget.',
+  },
+  {
+    key: 'window',
+    label: 'Window',
+    help: 'Remaining Philippine business days until Closing Date (excludes weekends & PH holidays). Critical ≤3d, High 4–7d, Standard >7d. Dates ending in * default to 5:00 PM PHT.',
+  },
+  {
+    key: 'score',
+    label: 'Score',
+    num: true,
+    help: '0–100 priority fit score: Budget sweet spot (35 pts) + Category & keyword match (35 pts) + SLA urgency (20 pts) + Priority region & preferred mode (10 pts). Click any row for exact points.',
+  },
+  {
+    key: 'refId',
+    label: 'Ref ID',
+    help: 'Official Bid Reference Number from PhilGEPS 1.5 or mPhilGEPS used to pull bid documents and deduplicate tenders.',
+  },
+  {
+    key: 'entity',
+    label: 'Procuring entity',
+    help: 'Issuing Philippine government agency, LGU, GOCC, or state university and its canonicalized region.',
+  },
+  {
+    key: 'notice',
+    label: 'Notice & category',
+    help: 'Tender title, PhilGEPS category, rolled-up line-item count, plus live SLCC (50% rule) and RA 9184 document-expiry flags.',
+  },
+  {
+    key: 'stage',
+    label: 'Stage',
+    help: 'Internal Bid/No-Bid sales tracking stage (New → Evaluating → Pursuing → Submitted / No-Bid), owner, RA 9184 readiness count, and webhook status.',
+  },
+  {
+    key: 'budget',
+    label: 'Budget (PHP)',
+    num: true,
+    help: 'Approved Budget for the Contract (ABC) in Philippine Pesos — the statutory bid ceiling under RA 9184.',
+  },
+];
 
 interface PipelineViewProps {
   bids: QualifiedBid[];
@@ -105,6 +158,7 @@ export function PipelineView({
   const [checkedKeys, setCheckedKeys] = useState<Set<string>>(new Set());
   const [copiedDigest, setCopiedDigest] = useState(false);
   const [bulkOwner, setBulkOwner] = useState('');
+  const [activeColHelp, setActiveColHelp] = useState<PipelineColKey | null>(null);
   const exportMenuRef = useRef<HTMLDivElement>(null);
   const deferredSearch = useDeferredValue(globalSearch);
   const effectiveWebhookUrl = webhookDraftUrl ?? webhookUrl;
@@ -781,6 +835,25 @@ export function PipelineView({
           </form>
         ) : null}
 
+        {activeColHelp ? (
+          <div id="pipeline-column-guide" className="column-guide-bar" role="note">
+            <span>
+              <strong>
+                {PIPELINE_COL_HELP.find((c) => c.key === activeColHelp)?.label}:
+              </strong>{' '}
+              {PIPELINE_COL_HELP.find((c) => c.key === activeColHelp)?.help}
+            </span>
+            <button
+              type="button"
+              className="btn btn-quiet btn-sm"
+              aria-label="Close column explanation"
+              onClick={() => setActiveColHelp(null)}
+            >
+              <X size={14} strokeWidth={1.5} />
+            </button>
+          </div>
+        ) : null}
+
         {filteredBids.length === 0 ? (
           <div className="empty-state">No bids match the active filters</div>
         ) : (
@@ -796,14 +869,27 @@ export function PipelineView({
                       onChange={toggleAllVisible}
                     />
                   </th>
-                  <th className="num">Rank</th>
-                  <th>Window</th>
-                  <th className="num">Score</th>
-                  <th>Ref ID</th>
-                  <th>Procuring entity</th>
-                  <th>Notice &amp; category</th>
-                  <th>Stage</th>
-                  <th className="num">Budget (PHP)</th>
+                  {PIPELINE_COL_HELP.map((col) => {
+                    const isActive = activeColHelp === col.key;
+                    return (
+                      <th key={col.key} className={col.num ? 'num' : undefined}>
+                        <button
+                          id={`col-help-${col.key}`}
+                          type="button"
+                          className={`th-help-btn ${isActive ? 'active' : ''}`}
+                          title={col.help}
+                          aria-expanded={isActive}
+                          aria-label={`${col.label}: ${col.help}`}
+                          onClick={() =>
+                            setActiveColHelp((prev) => (prev === col.key ? null : col.key))
+                          }
+                        >
+                          <span>{col.label}</span>
+                          <HelpCircle size={12} strokeWidth={1.7} />
+                        </button>
+                      </th>
+                    );
+                  })}
                 </tr>
               </thead>
               <tbody>
@@ -846,7 +932,12 @@ export function PipelineView({
                           onChange={() => toggleRowCheck(key)}
                         />
                       </td>
-                      <td className="num">{bid.rank}</td>
+                      <td
+                        className="num"
+                        title={`Queue priority #${bid.rank} (${bid.sla_tier} · ${bid.lead_score}/100 · ${bid.business_days_remaining}d left)`}
+                      >
+                        {bid.rank}
+                      </td>
                       <td style={{ whiteSpace: 'nowrap' }}>
                         <span className={`countdown-chip countdown-${bid.sla_tier}`}>
                           <span className={`sla-dot dot-${bid.sla_tier.toLowerCase()}`} />
@@ -856,7 +947,10 @@ export function PipelineView({
                           {bid.closing_datetime_pht.replace(' PHT', '').replace(' (EOD assumed)', '*')}
                         </div>
                       </td>
-                      <td className="num">
+                      <td
+                        className="num"
+                        title={`Priority fit: ${bid.score_breakdown} — click row for full breakdown`}
+                      >
                         <div className="cell-main">{bid.lead_score}</div>
                         <div className="cell-meta">of 100</div>
                       </td>

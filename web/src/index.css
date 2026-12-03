@@ -1282,6 +1282,56 @@ table.docket-table th.num {
   text-align: right;
 }
 
+.th-help-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  border-bottom: 1px dotted var(--hairline-strong);
+  transition: color 140ms var(--ease), border-color 140ms var(--ease);
+}
+
+.th-help-btn:hover,
+.th-help-btn:focus-visible,
+.th-help-btn.active {
+  color: var(--ink-primary);
+  border-bottom-color: var(--accent-ink);
+  outline: none;
+}
+
+.th-help-btn svg {
+  opacity: 0.6;
+  flex-shrink: 0;
+}
+
+.th-help-btn:hover svg,
+.th-help-btn.active svg {
+  opacity: 1;
+  color: var(--accent-ink);
+}
+
+.column-guide-bar {
+  padding: 10px 16px;
+  background: var(--bg-page);
+  border-bottom: 1px solid var(--hairline);
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ink-secondary);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.column-guide-bar strong {
+  color: var(--ink-primary);
+}
+
 table.docket-table td {
   padding: 12px 14px;
   border-bottom: 1px solid var(--hairline);

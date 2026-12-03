@@ -1,8 +1,43 @@
 import { useDeferredValue, useMemo, useState } from 'react';
-import { Download } from 'lucide-react';
+import { Download, HelpCircle, X } from 'lucide-react';
 import type { ExceptionRecord, PipelineMetrics } from '../types';
 import { EXCEPTION_META } from '../lib/presets';
 import { triggerCsvDownload } from '../lib/philgepsEngine';
+
+type ExceptionColKey = 'code' | 'source' | 'refId' | 'entity' | 'budgetClose' | 'reason';
+
+const EXCEPTIONS_COL_HELP: Array<{ key: ExceptionColKey; label: string; help: string }> = [
+  {
+    key: 'code',
+    label: 'Exception code',
+    help: 'Deterministic quarantine rule triggered during intake (e.g., PAST_CLOSING_DATE, INVALID_REFERENCE_ID, CANCELLED_OR_FAILED_NOTICE).',
+  },
+  {
+    key: 'source',
+    label: 'Source row',
+    help: 'Origin portal schema (PhilGEPS 1.5 or mPhilGEPS) and exact CSV line number for audit tracing.',
+  },
+  {
+    key: 'refId',
+    label: 'Ref ID',
+    help: "Raw Bid Reference No. as exported in the CSV (PhilGEPS 1.5 often writes '0' on AMP award-only lines).",
+  },
+  {
+    key: 'entity',
+    label: 'Procuring entity & title',
+    help: 'Government buyer and raw tender notice text preserved unmodified for exception review.',
+  },
+  {
+    key: 'budgetClose',
+    label: 'Raw budget & closing',
+    help: 'Unmodified ABC string and Closing Date string straight from the CSV before validation.',
+  },
+  {
+    key: 'reason',
+    label: 'Reason',
+    help: 'Human-readable audit note explaining why this row was isolated instead of entering the active bid queue.',
+  },
+];
 
 interface ExceptionsViewProps {
   metrics: PipelineMetrics;
@@ -22,6 +57,7 @@ export function ExceptionsView({
   globalSearch,
 }: ExceptionsViewProps) {
   const [selectedCode, setSelectedCode] = useState<string>('ALL');
+  const [activeColHelp, setActiveColHelp] = useState<ExceptionColKey | null>(null);
   const deferredSearch = useDeferredValue(globalSearch);
 
   const breakdownEntries = useMemo(
@@ -150,6 +186,25 @@ export function ExceptionsView({
           </span>
         </div>
 
+        {activeColHelp ? (
+          <div id="exceptions-column-guide" className="column-guide-bar" role="note">
+            <span>
+              <strong>
+                {EXCEPTIONS_COL_HELP.find((c) => c.key === activeColHelp)?.label}:
+              </strong>{' '}
+              {EXCEPTIONS_COL_HELP.find((c) => c.key === activeColHelp)?.help}
+            </span>
+            <button
+              type="button"
+              className="btn btn-quiet btn-sm"
+              aria-label="Close exception column explanation"
+              onClick={() => setActiveColHelp(null)}
+            >
+              <X size={14} strokeWidth={1.5} />
+            </button>
+          </div>
+        ) : null}
+
         {filteredPreview.length === 0 ? (
           <div className="empty-state">No preview exception rows match the active filter</div>
         ) : (
@@ -157,12 +212,27 @@ export function ExceptionsView({
             <table className="docket-table">
               <thead>
                 <tr>
-                  <th>Exception code</th>
-                  <th>Source row</th>
-                  <th>Ref ID</th>
-                  <th>Procuring entity &amp; title</th>
-                  <th>Raw budget &amp; closing</th>
-                  <th>Reason</th>
+                  {EXCEPTIONS_COL_HELP.map((col) => {
+                    const isActive = activeColHelp === col.key;
+                    return (
+                      <th key={col.key}>
+                        <button
+                          id={`exc-col-help-${col.key}`}
+                          type="button"
+                          className={`th-help-btn ${isActive ? 'active' : ''}`}
+                          title={col.help}
+                          aria-expanded={isActive}
+                          aria-label={`${col.label}: ${col.help}`}
+                          onClick={() =>
+                            setActiveColHelp((prev) => (prev === col.key ? null : col.key))
+                          }
+                        >
+                          <span>{col.label}</span>
+                          <HelpCircle size={12} strokeWidth={1.7} />
+                        </button>
+                      </th>
+                    );
+                  })}
                 </tr>
               </thead>
               <tbody>
