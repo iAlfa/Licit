@@ -30,7 +30,8 @@ export const PREFERRED_MODES = new Set([
   'shopping - others',
 ]);
 
-export const PHILIPPINE_HOLIDAYS_2026 = new Set([
+export const PHILIPPINE_HOLIDAYS = new Set([
+  // 2026
   '2026-01-01',
   '2026-04-02',
   '2026-04-03',
@@ -44,7 +45,37 @@ export const PHILIPPINE_HOLIDAYS_2026 = new Set([
   '2026-12-08',
   '2026-12-25',
   '2026-12-30',
+  // 2027
+  '2027-01-01',
+  '2027-03-25',
+  '2027-03-26',
+  '2027-04-09',
+  '2027-05-01',
+  '2027-06-12',
+  '2027-08-21',
+  '2027-08-30',
+  '2027-11-01',
+  '2027-11-30',
+  '2027-12-08',
+  '2027-12-25',
+  '2027-12-30',
+  // 2028
+  '2028-01-01',
+  '2028-04-09',
+  '2028-04-13',
+  '2028-04-14',
+  '2028-05-01',
+  '2028-06-12',
+  '2028-08-21',
+  '2028-08-28',
+  '2028-11-01',
+  '2028-11-30',
+  '2028-12-08',
+  '2028-12-25',
+  '2028-12-30',
 ]);
+
+export const PHILIPPINE_HOLIDAYS_2026 = PHILIPPINE_HOLIDAYS;
 
 export const VERTICAL_PRESETS: VerticalPreset[] = [
   {

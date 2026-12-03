@@ -10,9 +10,14 @@ import {
 import {
   emptyEligibilityProfile,
   evaluateBidEligibility,
+  evaluateSlccStatus,
 } from '../src/lib/eligibility.ts';
 import {
+  SlidingWindowRateLimiter,
+  isAllowedWebhookHost,
   isPrivateOrReservedIp,
+  signWebhookPayload,
+  validateOriginOrSecret,
   validatePublicHttpsWebhookUrl,
 } from '../api/ssrfGuard.ts';
 
@@ -60,7 +65,7 @@ test('parseWorkspaceBackupJson rejects prototype pollution and invalid structure
   assert.equal(parseWorkspaceBackupJson(badJson).ok, false);
 });
 
-test('parseWorkspaceBackupJson normalizes valid backups including eligibility and HTTPS webhookUrl', () => {
+test('parseWorkspaceBackupJson normalizes valid backups including eligibility, PCAB, lastWebhookPushedAt, and HTTPS webhookUrl', () => {
   const valid = JSON.stringify({
     version: 1,
     theme: 'dark',
@@ -71,6 +76,7 @@ test('parseWorkspaceBackupJson normalizes valid backups including eligibility an
       mayorsPermitExpiry: 'bad-date',
       taxClearanceExpiry: '2026-12-31',
       nfccExpiry: '2027-06-30',
+      pcabLicenseExpiry: '2027-08-15',
     },
     deals: {
       'mPhilGEPS::42920': {
@@ -80,6 +86,7 @@ test('parseWorkspaceBackupJson normalizes valid backups including eligibility an
         notes: 'Check Annex A\x00note',
         checklist: { platinum: true, mayorsPermit: 'yes', taxClearance: false },
         updatedAt: '2026-07-15T09:00:00Z',
+        lastWebhookPushedAt: '2026-07-15T09:05:00Z',
       },
     },
   });
@@ -92,10 +99,12 @@ test('parseWorkspaceBackupJson normalizes valid backups including eligibility an
     assert.equal(res.store.eligibility?.platinumExpiry, '2027-03-31');
     assert.equal(res.store.eligibility?.mayorsPermitExpiry, '');
     assert.equal(res.store.eligibility?.taxClearanceExpiry, '2026-12-31');
+    assert.equal(res.store.eligibility?.pcabLicenseExpiry, '2027-08-15');
     const deal = res.store.deals['mPhilGEPS::42920'];
     assert.equal(deal.stage, 'Pursuing');
     assert.equal(deal.noBidReason, '');
     assert.equal(deal.notes, 'Check Annex Anote');
+    assert.equal(deal.lastWebhookPushedAt, '2026-07-15T09:05:00Z');
     assert.equal(deal.checklist.platinum, true);
     assert.equal(deal.checklist.mayorsPermit, true);
     assert.equal(deal.checklist.bidSecurity, false);
@@ -143,16 +152,27 @@ test('normalizeRemoteCsvUrl enforces HTTPS, blocks internal hosts, and rewrites 
   }
 });
 
-test('evaluateBidEligibility applies mode-aware SLCC rules and catches document expiry blockers', () => {
+test('evaluateBidEligibility applies unified mode-aware SLCC rules and conditional PCAB checks', () => {
+  assert.equal(evaluateSlccStatus('Public Bidding', 2_000_000, null), 'UNCONFIGURED');
+  assert.equal(
+    evaluateSlccStatus('Negotiated Procurement - Two Failed Biddings', 2_000_000, 500_000),
+    'EXEMPT_AMP'
+  );
+  assert.equal(evaluateSlccStatus('Competitive Bidding', 2_000_000, 1_000_000), 'ELIGIBLE');
+  assert.equal(evaluateSlccStatus('Competitive Bidding', 2_500_000, 1_000_000), 'NEEDS_JV');
+
   const elig = {
     ...emptyEligibilityProfile(),
     platinumExpiry: '2026-07-10',
     taxClearanceExpiry: '2026-07-25',
+    pcabLicenseExpiry: '2026-07-01',
   };
 
-  // SVP > 2x SLCC is exempt from 50% SLCC requirement, but blocked by expired Platinum doc
+  // SVP > 2x SLCC is exempt from 50% SLCC requirement, blocked by expired Platinum, NOT flagged for PCAB (Goods)
   const svpBlocked = evaluateBidEligibility(
     {
+      classification: 'Goods',
+      procurement_category: 'Software',
       procurement_mode: 'Negotiated Procurement - Small Value Procurement (Sec. 53.9)',
       abc_php: 900_000,
       closing_datetime_pht: '2026-07-20 10:00 PHT',
@@ -162,6 +182,7 @@ test('evaluateBidEligibility applies mode-aware SLCC rules and catches document 
     300_000
   );
   assert.equal(svpBlocked.isCompetitiveBidding, false);
+  assert.equal(svpBlocked.isCivilWorks, false);
   assert.equal(svpBlocked.slccStatus, 'EXEMPT_AMP');
   assert.equal(svpBlocked.docBlockers.length, 1);
   assert.equal(svpBlocked.docBlockers[0].label, 'PhilGEPS Platinum');
@@ -169,25 +190,30 @@ test('evaluateBidEligibility applies mode-aware SLCC rules and catches document 
   assert.equal(svpBlocked.docWarningsSoon[0].label, 'BIR Tax Clearance');
   assert.equal(svpBlocked.isBidReady, false);
 
-  // Public Bidding > 2x SLCC fails SLCC eligibility
-  const compOver = evaluateBidEligibility(
+  // Civil Works tender closing after PCAB expiry IS blocked by PCAB License
+  const civilBlocked = evaluateBidEligibility(
     {
+      classification: 'Civil Works',
+      procurement_category: 'Construction Projects',
       procurement_mode: 'Public Bidding',
-      abc_php: 5_000_000,
+      abc_php: 4_000_000,
       closing_datetime_pht: '2026-07-05 10:00 PHT',
       slcc_status: 'UNCONFIGURED',
     },
     elig,
     2_000_000
   );
-  assert.equal(compOver.isCompetitiveBidding, true);
-  assert.equal(compOver.slccStatus, 'NEEDS_JV');
-  assert.equal(compOver.docBlockers.length, 0);
-  assert.equal(compOver.isBidReady, false);
+  assert.equal(civilBlocked.isCivilWorks, true);
+  assert.equal(civilBlocked.slccStatus, 'ELIGIBLE');
+  assert.equal(civilBlocked.docBlockers.length, 1);
+  assert.equal(civilBlocked.docBlockers[0].label, 'PCAB License');
+  assert.equal(civilBlocked.isBidReady, false);
 
-  // Public Bidding <= 2x SLCC with valid docs is bid-ready
+  // Public Bidding <= 2x SLCC Goods tender with valid Platinum/Tax (ignoring PCAB) is bid-ready
   const compReady = evaluateBidEligibility(
     {
+      classification: 'Goods',
+      procurement_category: 'Information Technology',
       procurement_mode: 'Competitive Bidding',
       abc_php: 4_000_000,
       closing_datetime_pht: '2026-07-05 10:00 PHT',
@@ -200,7 +226,7 @@ test('evaluateBidEligibility applies mode-aware SLCC rules and catches document 
   assert.equal(compReady.isBidReady, true);
 });
 
-test('ssrfGuard blocks private IPs, DNS rebinding, custom ports, and non-HTTPS webhooks', async () => {
+test('ssrfGuard blocks private IPs, DNS rebinding, unallowed hosts, custom ports, and non-HTTPS webhooks', async () => {
   assert.equal(isPrivateOrReservedIp('127.0.0.1'), true);
   assert.equal(isPrivateOrReservedIp('10.24.1.5'), true);
   assert.equal(isPrivateOrReservedIp('172.16.0.1'), true);
@@ -212,6 +238,12 @@ test('ssrfGuard blocks private IPs, DNS rebinding, custom ports, and non-HTTPS w
   assert.equal(isPrivateOrReservedIp('::ffff:127.0.0.1'), true);
   assert.equal(isPrivateOrReservedIp('54.230.10.20'), false);
 
+  assert.equal(isAllowedWebhookHost('hooks.slack.com'), true);
+  assert.equal(isAllowedWebhookHost('hook.us1.make.com'), true);
+  assert.equal(isAllowedWebhookHost('hooks.zapier.com'), true);
+  assert.equal(isAllowedWebhookHost('random-target.example.com'), false);
+  assert.equal(isAllowedWebhookHost('custom.crm.ph', 'custom.crm.ph'), true);
+
   const publicDns = async () => [{ address: '54.230.10.20', family: 4 }];
   const rebindDns = async () => [{ address: '169.254.169.254', family: 4 }];
 
@@ -220,8 +252,73 @@ test('ssrfGuard blocks private IPs, DNS rebinding, custom ports, and non-HTTPS w
   assert.equal((await validatePublicHttpsWebhookUrl('https://user:pass@hooks.slack.com/a', publicDns)).ok, false);
   assert.equal((await validatePublicHttpsWebhookUrl('https://localhost/hook', publicDns)).ok, false);
   assert.equal((await validatePublicHttpsWebhookUrl('https://evil.nip.io/hook', rebindDns)).ok, false);
+  assert.equal((await validatePublicHttpsWebhookUrl('https://random-victim.com/hook', publicDns)).ok, false);
 
   const okRes = await validatePublicHttpsWebhookUrl('https://hooks.slack.com/services/T1/B2/C3', publicDns);
   assert.equal(okRes.ok, true);
+
+  const customRes = await validatePublicHttpsWebhookUrl('https://n8n.mycompany.ph/webhook/1', publicDns, {
+    enforceHostAllowlist: true,
+    extraAllowedHostsCsv: 'n8n.mycompany.ph',
+  });
+  assert.equal(customRes.ok, true);
 });
+
+test('validateOriginOrSecret, SlidingWindowRateLimiter, and signWebhookPayload enforce relay security', () => {
+  assert.equal(
+    validateOriginOrSecret({
+      origin: 'https://numbers-kohl-beta.vercel.app',
+      host: 'numbers-kohl-beta.vercel.app',
+    }).ok,
+    true
+  );
+  assert.equal(
+    validateOriginOrSecret({
+      origin: 'https://evil-site.example',
+      host: 'numbers-kohl-beta.vercel.app',
+    }).ok,
+    false
+  );
+  assert.equal(
+    validateOriginOrSecret({
+      host: 'numbers-kohl-beta.vercel.app',
+    }).ok,
+    false
+  );
+  assert.equal(
+    validateOriginOrSecret(
+      {
+        authorization: 'Bearer top-secret-relay-token',
+        host: 'numbers-kohl-beta.vercel.app',
+      },
+      'top-secret-relay-token'
+    ).ok,
+    true
+  );
+  assert.equal(
+    validateOriginOrSecret(
+      {
+        authorization: 'Bearer wrong-token',
+        host: 'numbers-kohl-beta.vercel.app',
+      },
+      'top-secret-relay-token'
+    ).ok,
+    false
+  );
+
+  const limiter = new SlidingWindowRateLimiter(2, 60_000);
+  assert.equal(limiter.check('1.2.3.4', 1000).allowed, true);
+  assert.equal(limiter.check('1.2.3.4', 2000).allowed, true);
+  const blocked = limiter.check('1.2.3.4', 3000);
+  assert.equal(blocked.allowed, false);
+  assert.ok(blocked.retryAfterSeconds >= 58);
+  assert.equal(limiter.check('1.2.3.4', 62_000).allowed, true);
+
+  const sig1 = signWebhookPayload('{"count":1}', 'my-hmac-key');
+  const sig2 = signWebhookPayload('{"count":1}', 'my-hmac-key');
+  assert.ok(sig1.startsWith('sha256='));
+  assert.equal(sig1, sig2);
+  assert.notEqual(sig1, signWebhookPayload('{"count":2}', 'my-hmac-key'));
+});
+
 

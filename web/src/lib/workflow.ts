@@ -101,11 +101,12 @@ export function loadWorkspaceStore(): WorkspaceStore {
   }
 }
 
-export function saveWorkspaceStore(store: WorkspaceStore): void {
+export function saveWorkspaceStore(store: WorkspaceStore): boolean {
   try {
     localStorage.setItem(WORKSPACE_STORAGE_KEY, JSON.stringify(store));
+    return true;
   } catch {
-    // Ignore storage quota errors cleanly
+    return false;
   }
 }
 
@@ -357,15 +358,18 @@ export function formatGoogleSheetsTsv(
   return lines.join('\n');
 }
 
+export const MAX_WEBHOOK_BATCH_SIZE = 15;
+
 export async function pushBidsToWebhook(
   webhookUrl: string,
   bids: QualifiedBid[],
   deals: Record<string, DealWorkflowState>,
   eligibility: EligibilityProfile | undefined,
   maxSlccPhp: number | null
-): Promise<{ ok: true; status: number } | { ok: false; error: string }> {
-  const sample = bids.slice(0, 15);
-  const totalAbc = bids.reduce((sum, b) => sum + b.abc_php, 0);
+): Promise<{ ok: true; status: number; deliveredKeys: string[] } | { ok: false; error: string }> {
+  const batch = bids.slice(0, MAX_WEBHOOK_BATCH_SIZE);
+  const deliveredKeys = batch.map((b) => bidKey(b));
+  const totalAbc = batch.reduce((sum, b) => sum + b.abc_php, 0);
   const host = (() => {
     try {
       return new URL(webhookUrl).hostname.toLowerCase();
@@ -376,7 +380,7 @@ export async function pushBidsToWebhook(
 
   const isSlackOrMattermost = host.includes('slack.com') || host.includes('mattermost');
 
-  const lines = sample.map((b) => {
+  const lines = batch.map((b) => {
     const d = deals[bidKey(b)] ?? defaultDealState();
     const elig = evaluateBidEligibility(b, eligibility, maxSlccPhp);
     const flag = elig.summaryBadge ? ` · _${elig.summaryBadge}_` : '';
@@ -386,16 +390,16 @@ export async function pushBidsToWebhook(
 
   const payload = isSlackOrMattermost
     ? {
-        text: `*PhilGEPS Bid Triage Dispatch* (${bids.length} qualified bids · ${formatPhp(totalAbc)} total ABC)\n${lines.join('\n')}`,
+        text: `*PhilGEPS Bid Triage Dispatch* (${batch.length} qualified bids · ${formatPhp(totalAbc)} total ABC)\n${lines.join('\n')}`,
       }
     : {
         source: 'philgeps-b2b-triage',
         dispatched_at_utc: new Date().toISOString(),
         summary: {
-          count: bids.length,
+          count: batch.length,
           total_abc_php: totalAbc,
         },
-        bids: sample.map((b) => {
+        bids: batch.map((b) => {
           const d = deals[bidKey(b)] ?? defaultDealState();
           const elig = evaluateBidEligibility(b, eligibility, maxSlccPhp);
           return {
@@ -428,7 +432,7 @@ export async function pushBidsToWebhook(
     if (!res.ok || !data.ok) {
       return { ok: false, error: data.error || `Webhook relay returned HTTP ${res.status}` };
     }
-    return { ok: true, status: data.status ?? res.status };
+    return { ok: true, status: data.status ?? res.status, deliveredKeys };
   } catch {
     return {
       ok: false,

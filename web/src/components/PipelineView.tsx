@@ -30,6 +30,7 @@ import {
 } from '../lib/eligibility';
 import {
   DEAL_STAGES,
+  MAX_WEBHOOK_BATCH_SIZE,
   bidKey,
   checklistProgress,
   downloadSupplierProfileYaml,
@@ -54,6 +55,7 @@ interface PipelineViewProps {
   onEligibilityChange: (next: EligibilityProfile) => void;
   webhookUrl: string;
   onWebhookUrlChange: (url: string) => void;
+  onMarkBidsWebhookPushed: (keys: string[]) => void;
   slaFilter: SlaFilter;
   onSlaFilterChange: (tier: SlaFilter) => void;
   globalSearch: string;
@@ -78,6 +80,7 @@ export function PipelineView({
   onEligibilityChange,
   webhookUrl,
   onWebhookUrlChange,
+  onMarkBidsWebhookPushed,
   slaFilter,
   onSlaFilterChange,
   globalSearch,
@@ -96,6 +99,7 @@ export function PipelineView({
   const [sheetsCopied, setSheetsCopied] = useState<boolean>(false);
   const [webhookOpen, setWebhookOpen] = useState<boolean>(false);
   const [webhookDraftUrl, setWebhookDraftUrl] = useState<string | null>(null);
+  const [includeAlreadyPushed, setIncludeAlreadyPushed] = useState<boolean>(false);
   const [webhookBusy, setWebhookBusy] = useState<boolean>(false);
   const [webhookFeedback, setWebhookFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [checkedKeys, setCheckedKeys] = useState<Set<string>>(new Set());
@@ -221,24 +225,48 @@ export function PipelineView({
     }
   };
 
+  const webhookPool = selectedBidsList.length > 0 ? selectedBidsList : filteredBids;
+  const alreadyPushedInPool = useMemo(
+    () => webhookPool.filter((b) => Boolean(deals[bidKey(b)]?.lastWebhookPushedAt)).length,
+    [webhookPool, deals]
+  );
+  const webhookTargetBatch = useMemo(() => {
+    const eligible = includeAlreadyPushed
+      ? webhookPool
+      : webhookPool.filter((b) => !deals[bidKey(b)]?.lastWebhookPushedAt);
+    return eligible.slice(0, MAX_WEBHOOK_BATCH_SIZE);
+  }, [webhookPool, deals, includeAlreadyPushed]);
+
   const handleWebhookSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleaned = effectiveWebhookUrl.trim();
-    const target = selectedBidsList.length > 0 ? selectedBidsList : filteredBids.slice(0, 25);
-    if (target.length === 0) {
-      setWebhookFeedback({ kind: 'err', text: 'No matching tenders in the current queue to dispatch.' });
+    if (webhookTargetBatch.length === 0) {
+      setWebhookFeedback({
+        kind: 'err',
+        text:
+          alreadyPushedInPool > 0
+            ? 'All matching bids have already been pushed. Check "Include already-pushed bids" to re-send.'
+            : 'No matching tenders in the current queue to dispatch.',
+      });
       return;
     }
     setWebhookBusy(true);
     setWebhookFeedback(null);
     onWebhookUrlChange(cleaned);
     setWebhookDraftUrl(null);
-    const res = await pushBidsToWebhook(cleaned, target, deals, eligibility, rules.maxSlccPhp);
+    const res = await pushBidsToWebhook(
+      cleaned,
+      webhookTargetBatch,
+      deals,
+      eligibility,
+      rules.maxSlccPhp
+    );
     setWebhookBusy(false);
     if (res.ok) {
+      onMarkBidsWebhookPushed(res.deliveredKeys);
       setWebhookFeedback({
         kind: 'ok',
-        text: `Delivered ${target.length} bid${target.length === 1 ? '' : 's'} (HTTP ${res.status}).`,
+        text: `Delivered ${res.deliveredKeys.length} bid${res.deliveredKeys.length === 1 ? '' : 's'} (HTTP ${res.status}).`,
       });
     } else {
       setWebhookFeedback({ kind: 'err', text: res.error });
@@ -433,6 +461,18 @@ export function PipelineView({
                   value={eligibility.nfccExpiry}
                   onChange={(e) =>
                     onEligibilityChange({ ...eligibility, nfccExpiry: e.target.value })
+                  }
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="elig-pcab-expiry">PCAB License (Civil Works)</label>
+                <input
+                  id="elig-pcab-expiry"
+                  type="date"
+                  className="input mono"
+                  value={eligibility.pcabLicenseExpiry ?? ''}
+                  onChange={(e) =>
+                    onEligibilityChange({ ...eligibility, pcabLicenseExpiry: e.target.value })
                   }
                 />
               </div>
@@ -675,11 +715,14 @@ export function PipelineView({
               <div>
                 <div className="webhook-panel-title">Webhook push (Slack, Make, Zapier, Teams)</div>
                 <p className="panel-sub" style={{ marginTop: 2 }}>
-                  Relays via same-origin HTTPS proxy with SSRF protection (blocks local &amp;
-                  private IPs).{' '}
+                  Same-origin HTTPS relay (allowlisted RevOps hosts, SSRF-blocked, max{' '}
+                  {MAX_WEBHOOK_BATCH_SIZE} bids/push).{' '}
                   {selectedBidsList.length > 0
-                    ? `Dispatching ${selectedBidsList.length} selected bid(s).`
-                    : `Dispatching top ${Math.min(filteredBids.length, 25)} visible bid(s).`}
+                    ? `${webhookTargetBatch.length} of ${selectedBidsList.length} selected bid(s) queued.`
+                    : `${webhookTargetBatch.length} new visible bid(s) queued (cap ${MAX_WEBHOOK_BATCH_SIZE}).`}
+                  {alreadyPushedInPool > 0 && !includeAlreadyPushed
+                    ? ` Skipping ${alreadyPushedInPool} already pushed.`
+                    : ''}
                 </p>
               </div>
               <button
@@ -705,12 +748,27 @@ export function PipelineView({
                 id="webhook-send-btn"
                 type="submit"
                 className="btn btn-primary btn-sm"
-                disabled={webhookBusy || filteredBids.length === 0}
+                disabled={webhookBusy || webhookTargetBatch.length === 0}
               >
                 <Send size={15} strokeWidth={1.5} />
-                <span>{webhookBusy ? 'Sending...' : 'Push queue'}</span>
+                <span>
+                  {webhookBusy
+                    ? 'Sending...'
+                    : `Push ${webhookTargetBatch.length} bid${webhookTargetBatch.length === 1 ? '' : 's'}`}
+                </span>
               </button>
             </div>
+            {alreadyPushedInPool > 0 ? (
+              <label className="check-row" style={{ fontSize: 12 }}>
+                <input
+                  id="webhook-include-pushed"
+                  type="checkbox"
+                  checked={includeAlreadyPushed}
+                  onChange={(e) => setIncludeAlreadyPushed(e.target.checked)}
+                />
+                Include {alreadyPushedInPool} already-pushed bid{alreadyPushedInPool === 1 ? '' : 's'}
+              </label>
+            ) : null}
             {webhookFeedback ? (
               <div
                 id="webhook-status-msg"
@@ -857,7 +915,18 @@ export function PipelineView({
                         ) : null}
                       </td>
                       <td style={{ whiteSpace: 'nowrap' }}>
-                        <span className={`stage-chip stage-${stage}`}>{stage}</span>
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                          <span className={`stage-chip stage-${stage}`}>{stage}</span>
+                          {deal?.lastWebhookPushedAt ? (
+                            <span
+                              className="slcc-chip pushed-chip"
+                              style={{ marginTop: 0 }}
+                              title={`Dispatched to webhook on ${deal.lastWebhookPushedAt}`}
+                            >
+                              Pushed
+                            </span>
+                          ) : null}
+                        </div>
                         <div className="cell-meta">
                           {deal?.owner ? `@${deal.owner}` : 'Unassigned'}
                           {prog && prog.done > 0 ? ` · ${prog.done}/6` : ''}

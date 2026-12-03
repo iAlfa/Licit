@@ -6,18 +6,20 @@ import type {
   PipelineMetrics,
   QualifiedBid,
   SlaTier,
-  SlccStatus,
   TriageBundle,
   VerticalPreset,
-} from '../types';
+} from '../types.ts';
+import { evaluateSlccStatus } from './eligibility.ts';
 import {
-  PHILIPPINE_HOLIDAYS_2026,
+  PHILIPPINE_HOLIDAYS,
   PREFERRED_MODES,
   PRIORITY_AGENCIES,
   PRIORITY_REGIONS,
   VERTICAL_PRESETS,
-} from './presets';
-import { sanitizeSpreadsheetRow } from './security';
+} from './presets.ts';
+import { sanitizeSpreadsheetRow } from './security.ts';
+
+export { evaluateSlccStatus };
 
 const NULL_SENTINELS = new Set(['', 'null', 'none', 'n/a', 'na', '-', '--']);
 const CANCELLED_OR_FAILED = new Set(['cancelled', 'canceled', 'failed']);
@@ -64,12 +66,6 @@ const SLA_ACTION: Record<SlaTier, string> = {
   HIGH: 'Assign account owner within 24h; initiate technical & pricing prep',
   STANDARD: 'Queue for weekly bid review; validate specs & pre-bid schedule',
 };
-
-const PUBLIC_BIDDING_MODES = new Set([
-  'public bidding',
-  'competitive bidding (public bidding)',
-  'international competitive bidding',
-]);
 
 interface ManilaDateTime {
   epochMs: number;
@@ -214,7 +210,19 @@ function parsePhilgepsDate(
     };
   }
 
-  m = /^(\d{4})-(\d{2})-(\d{2})\s+(\d{2}):(\d{2})$/.exec(text);
+  m = /^(\d{4})-(\d{2})-(\d{2})\s+(\d{1,2}):(\d{2})(?::\d{2})?\s*(AM|PM)$/i.exec(text);
+  if (m) {
+    let hr = Number(m[4]);
+    const ap = m[6].toUpperCase();
+    if (ap === 'PM' && hr < 12) hr += 12;
+    if (ap === 'AM' && hr === 12) hr = 0;
+    return {
+      dt: makeManilaDateTime(Number(m[1]), Number(m[2]), Number(m[3]), hr, Number(m[5])),
+      timeAssumed: false,
+    };
+  }
+
+  m = /^(\d{4})-(\d{2})-(\d{2})\s+(\d{1,2}):(\d{2})(?::\d{2})?$/.exec(text);
   if (m) {
     return {
       dt: makeManilaDateTime(Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4]), Number(m[5])),
@@ -242,7 +250,7 @@ function countBusinessDaysRemaining(asOf: ManilaDateTime, closing: ManilaDateTim
     while (cursor.getTime() <= endMs) {
       const dow = cursor.getUTCDay();
       const iso = `${cursor.getUTCFullYear()}-${pad2(cursor.getUTCMonth() + 1)}-${pad2(cursor.getUTCDate())}`;
-      if (dow >= 1 && dow <= 5 && !PHILIPPINE_HOLIDAYS_2026.has(iso)) days += 1;
+      if (dow >= 1 && dow <= 5 && !PHILIPPINE_HOLIDAYS.has(iso)) days += 1;
       cursor.setUTCDate(cursor.getUTCDate() + 1);
     }
     return -Math.max(days, 1);
@@ -255,7 +263,7 @@ function countBusinessDaysRemaining(asOf: ManilaDateTime, closing: ManilaDateTim
   while (cursor.getTime() <= endMs) {
     const dow = cursor.getUTCDay();
     const iso = `${cursor.getUTCFullYear()}-${pad2(cursor.getUTCMonth() + 1)}-${pad2(cursor.getUTCDate())}`;
-    if (dow >= 1 && dow <= 5 && !PHILIPPINE_HOLIDAYS_2026.has(iso)) days += 1;
+    if (dow >= 1 && dow <= 5 && !PHILIPPINE_HOLIDAYS.has(iso)) days += 1;
     cursor.setUTCDate(cursor.getUTCDate() + 1);
   }
   return days;
@@ -275,15 +283,21 @@ function compileKeywordMatchers(keywords: string[]): Array<{ kw: string; re: Reg
     }));
 }
 
-export function evaluateSlccStatus(
-  procurementMode: string,
-  abcPhp: number,
-  maxSlccPhp: number | null
-): SlccStatus {
-  if (maxSlccPhp === null || maxSlccPhp <= 0) return 'UNCONFIGURED';
-  if (!PUBLIC_BIDDING_MODES.has(procurementMode.trim().toLowerCase())) return 'EXEMPT_AMP';
-  // Under RA 9184 / RA 12009 Goods Public Bidding, SLCC must be >= 50% of ABC (ceiling = 2 * SLCC)
-  return abcPhp > maxSlccPhp * 2 ? 'NEEDS_JV' : 'ELIGIBLE';
+export interface BrowserTriageProgress {
+  fileIndex: number;
+  totalFiles: number;
+  fileName: string;
+  rowsProcessed: number;
+  phase: 'reading' | 'processing' | 'scoring';
+}
+
+export interface CsvSchemaInspection {
+  fileName: string;
+  sizeBytes: number;
+  detectedPortal: 'PhilGEPS 1.5' | 'mPhilGEPS' | 'Unrecognized';
+  headerCount: number;
+  missingRequiredColumns: string[];
+  ok: boolean;
 }
 
 export interface BrowserTriageOptions {
@@ -576,20 +590,83 @@ export function reTriageBundle(bundle: TriageBundle, rules: LiveRulesConfig): Tr
   };
 }
 
-function parseCsvFile(file: File): Promise<string[][]> {
-  return new Promise((resolve, reject) => {
-    Papa.parse<string[]>(file, {
+const REQUIRED_BASE_COLUMNS = [
+  'Bid Reference No.',
+  'Procuring Entity (PE)',
+  'Notice Title',
+  'Published Date',
+  'Closing Date',
+  'Bid Notice Status',
+] as const;
+
+function yieldToMainThread(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+function analyzeHeaders(
+  fileName: string,
+  sizeBytes: number,
+  rawHeaders: string[]
+): CsvSchemaInspection {
+  const headers = rawHeaders.map((h) => h.replace(/^\uFEFF/, '').trim()).filter(Boolean);
+  const headerSet = new Set(headers);
+  const hasMphil = headerSet.has('Approved Budget for the Contract (ABC)');
+  const hasLegacy = headerSet.has('Approved Budget of the Contract');
+
+  const detectedPortal: CsvSchemaInspection['detectedPortal'] = hasMphil
+    ? 'mPhilGEPS'
+    : hasLegacy
+      ? 'PhilGEPS 1.5'
+      : 'Unrecognized';
+
+  const missingRequiredColumns: string[] = [];
+  for (const col of REQUIRED_BASE_COLUMNS) {
+    if (!headerSet.has(col)) missingRequiredColumns.push(col);
+  }
+  if (!hasMphil && !hasLegacy) {
+    missingRequiredColumns.push(
+      'Approved Budget of the Contract (PhilGEPS 1.5) or Approved Budget for the Contract (ABC) (mPhilGEPS)'
+    );
+  }
+
+  return {
+    fileName,
+    sizeBytes,
+    detectedPortal,
+    headerCount: headers.length,
+    missingRequiredColumns,
+    ok: detectedPortal !== 'Unrecognized' && missingRequiredColumns.length === 0,
+  };
+}
+
+export async function inspectCsvFiles(files: File[]): Promise<CsvSchemaInspection[]> {
+  const results: CsvSchemaInspection[] = [];
+  for (const file of files) {
+    const headChunk = await file.slice(0, 65_536).text();
+    const parsed = Papa.parse<string[]>(headChunk, {
       header: false,
       skipEmptyLines: true,
-      complete: (results) => resolve(results.data),
-      error: (err) => reject(err),
+      preview: 2,
     });
+    const firstRow = parsed.data[0] ?? [];
+    results.push(analyzeHeaders(file.name, file.size, firstRow));
+  }
+  return results;
+}
+
+async function parseCsvFile(file: File): Promise<string[][]> {
+  const text = await file.text();
+  const parsed = Papa.parse<string[]>(text, {
+    header: false,
+    skipEmptyLines: true,
   });
+  return parsed.data;
 }
 
 export async function runBrowserTriage(
   files: File[],
-  options: BrowserTriageOptions
+  options: BrowserTriageOptions,
+  onProgress?: (progress: BrowserTriageProgress) => void
 ): Promise<TriageBundle> {
   if (!files.length) {
     throw new Error('Select at least one official PhilGEPS 1.5 or mPhilGEPS CSV file.');
@@ -606,34 +683,37 @@ export async function runBrowserTriage(
   let rolledUpLineItems = 0;
   const inputFileNames: string[] = [];
 
-  for (const file of files) {
+  for (let fileIdx = 0; fileIdx < files.length; fileIdx += 1) {
+    const file = files[fileIdx];
+    onProgress?.({
+      fileIndex: fileIdx + 1,
+      totalFiles: files.length,
+      fileName: file.name,
+      rowsProcessed: rawRowsIngested,
+      phase: 'reading',
+    });
+    await yieldToMainThread();
+
     const matrix = await parseCsvFile(file);
     if (matrix.length < 2) {
       throw new Error(`CSV file '${file.name}' has no data rows.`);
     }
 
     const headers = matrix[0].map((h) => h.replace(/^\uFEFF/, '').trim());
+    const inspection = analyzeHeaders(file.name, file.size, headers);
+    if (!inspection.ok) {
+      throw new Error(
+        `Schema mismatch in '${file.name}': missing required column(s): ${inspection.missingRequiredColumns.join(', ')}.`
+      );
+    }
+
     const colMap = new Map<string, number>();
     headers.forEach((h, idx) => {
       if (!colMap.has(h)) colMap.set(h, idx);
     });
 
-    if (!colMap.has('Bid Reference No.') || !colMap.has('Procuring Entity (PE)')) {
-      throw new Error(
-        `Unrecognized CSV schema in '${file.name}'. Expected official PhilGEPS 1.5 or mPhilGEPS headers.`
-      );
-    }
-
-    let sourceSystem: 'PhilGEPS 1.5' | 'mPhilGEPS';
-    if (colMap.has('Approved Budget for the Contract (ABC)')) {
-      sourceSystem = 'mPhilGEPS';
-    } else if (colMap.has('Approved Budget of the Contract')) {
-      sourceSystem = 'PhilGEPS 1.5';
-    } else {
-      throw new Error(
-        `Unrecognized PhilGEPS CSV variant in '${file.name}': missing ABC budget column.`
-      );
-    }
+    const sourceSystem: 'PhilGEPS 1.5' | 'mPhilGEPS' =
+      inspection.detectedPortal === 'mPhilGEPS' ? 'mPhilGEPS' : 'PhilGEPS 1.5';
 
     inputFileNames.push(file.name);
 
@@ -646,6 +726,16 @@ export async function runBrowserTriage(
     };
 
     for (let rIdx = 1; rIdx < matrix.length; rIdx += 1) {
+      if (rIdx % 2000 === 0) {
+        onProgress?.({
+          fileIndex: fileIdx + 1,
+          totalFiles: files.length,
+          fileName: file.name,
+          rowsProcessed: rawRowsIngested,
+          phase: 'processing',
+        });
+        await yieldToMainThread();
+      }
       const row = matrix[rIdx];
       if (!row.some((c) => c && c.trim().length > 0)) continue;
       rawRowsIngested += 1;

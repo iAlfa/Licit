@@ -811,6 +811,45 @@ a:focus-visible {
   color: var(--ink-muted);
 }
 
+.source-meta-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.snapshot-pill {
+  font-size: 11px;
+  font-weight: 500;
+  padding: 2px 8px;
+  border-radius: 999px;
+  letter-spacing: 0.01em;
+}
+
+.snapshot-pill.sample {
+  background: var(--bg-raised);
+  color: var(--ink-secondary);
+  border: 1px solid var(--hairline);
+}
+
+.snapshot-pill.live {
+  background: var(--sla-standard-soft);
+  color: var(--sla-standard);
+}
+
+.storage-warning-banner {
+  margin-bottom: 16px;
+  padding: 10px 14px;
+  border-radius: var(--radius-control);
+  background: var(--sla-high-soft);
+  color: var(--sla-high);
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
 .page-header-actions {
   display: flex;
   flex-direction: column;
@@ -1006,7 +1045,7 @@ a:focus-visible {
 
 .eligibility-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 12px;
   align-items: end;
 }
@@ -1629,6 +1668,76 @@ table.docket-table tbody tr.row-nobid {
 
 .remote-feed-row .input {
   flex: 1 1 240px;
+}
+
+.remote-feed-hint {
+  font-size: 12px;
+  color: var(--ink-muted);
+  margin: 0;
+}
+
+.schema-check-list {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.schema-check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-control);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.schema-check-item.ok {
+  background: var(--sla-standard-soft);
+  color: var(--sla-standard);
+}
+
+.schema-check-item.err {
+  background: var(--sla-critical-soft);
+  color: var(--sla-critical);
+}
+
+.schema-missing-detail {
+  margin-top: 2px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.source-files-details {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hairline);
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.source-files-details summary {
+  cursor: pointer;
+  font-weight: 500;
+  color: var(--ink-secondary);
+  user-select: none;
+}
+
+.source-files-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+
+.pushed-chip {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
 }
 
 .form-grid {

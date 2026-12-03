@@ -21,6 +21,7 @@ export interface DealWorkflowState {
   notes: string;
   checklist: DealChecklist;
   updatedAt: string;
+  lastWebhookPushedAt?: string;
 }
 
 export interface EligibilityProfile {
@@ -28,6 +29,7 @@ export interface EligibilityProfile {
   mayorsPermitExpiry: string;
   taxClearanceExpiry: string;
   nfccExpiry: string;
+  pcabLicenseExpiry?: string;
 }
 
 export interface WorkspaceStore {

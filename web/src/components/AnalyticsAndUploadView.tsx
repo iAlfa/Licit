@@ -1,8 +1,22 @@
 import { useRef, useState } from 'react';
-import { ArrowRight, FileSpreadsheet, Link2, Play, RotateCcw, Upload } from 'lucide-react';
+import {
+  AlertCircle,
+  ArrowRight,
+  CheckCircle2,
+  FileSpreadsheet,
+  Link2,
+  Play,
+  RotateCcw,
+  Upload,
+} from 'lucide-react';
 import type { PipelineMetrics, TriageBundle } from '../types';
 import { VERTICAL_PRESETS } from '../lib/presets';
-import { runBrowserTriage } from '../lib/philgepsEngine';
+import {
+  type BrowserTriageProgress,
+  type CsvSchemaInspection,
+  inspectCsvFiles,
+  runBrowserTriage,
+} from '../lib/philgepsEngine';
 import {
   MAX_CSV_FILE_BYTES,
   normalizeRemoteCsvUrl,
@@ -203,6 +217,21 @@ export function OverviewView({ metrics, onJumpToPipeline }: OverviewViewProps) {
               </div>
             ))}
           </div>
+
+          {metrics.input_files.length > 0 ? (
+            <details className="source-files-details">
+              <summary>
+                Source files ({metrics.input_files.length})
+              </summary>
+              <ul className="source-files-list">
+                {metrics.input_files.map((fname) => (
+                  <li key={fname} className="mono">
+                    {fname}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          ) : null}
         </section>
       </div>
 
@@ -271,9 +300,13 @@ export function UploadView({ isCustomUpload, onBundleProduced, onResetDemo }: Up
   const [asOfDate, setAsOfDate] = useState<string>('2026-07-15');
   const [historicalReplay, setHistoricalReplay] = useState<boolean>(true);
   const [isRunning, setIsRunning] = useState(false);
+  const [triageProgress, setTriageProgress] = useState<BrowserTriageProgress | null>(null);
+  const [inspections, setInspections] = useState<CsvSchemaInspection[]>([]);
   const [remoteUrl, setRemoteUrl] = useState('');
   const [isFetchingUrl, setIsFetchingUrl] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const hasSchemaError = inspections.some((item) => !item.ok);
 
   const handlePresetChange = (nextId: string) => {
     setPresetId(nextId);
@@ -285,6 +318,16 @@ export function UploadView({ isCustomUpload, onBundleProduced, onResetDemo }: Up
     }
   };
 
+  const inspectAndSelectFiles = async (files: File[]) => {
+    setSelectedFiles(files);
+    try {
+      const results = await inspectCsvFiles(files);
+      setInspections(results);
+    } catch {
+      setInspections([]);
+    }
+  };
+
   const handleFilesAdded = (fileList: FileList | null) => {
     if (!fileList) return;
     const res = validateCsvUploadFiles(Array.from(fileList));
@@ -293,7 +336,7 @@ export function UploadView({ isCustomUpload, onBundleProduced, onResetDemo }: Up
       return;
     }
     setErrorMsg(null);
-    setSelectedFiles(res.csvFiles);
+    void inspectAndSelectFiles(res.csvFiles);
   };
 
   const handleFetchRemoteCsv = async () => {
@@ -307,7 +350,9 @@ export function UploadView({ isCustomUpload, onBundleProduced, onResetDemo }: Up
     try {
       const res = await fetch(urlCheck.fetchUrl, { signal: AbortSignal.timeout(15000) });
       if (!res.ok) {
-        setErrorMsg(`Remote link returned HTTP ${res.status}. Ensure the sheet or CSV URL is published for public read.`);
+        setErrorMsg(
+          `Remote link returned HTTP ${res.status}. For Google Sheets, use File → Share → Publish to web → CSV.`
+        );
         return;
       }
       const lenHeader = Number(res.headers.get('content-length') || '0');
@@ -321,13 +366,17 @@ export function UploadView({ isCustomUpload, onBundleProduced, onResetDemo }: Up
         return;
       }
       if (text.trimStart().startsWith('<!doctype html') || text.trimStart().startsWith('<html')) {
-        setErrorMsg('Link returned an HTML login page instead of raw CSV. Share/publish the Google Sheet to web as CSV first.');
+        setErrorMsg(
+          'Link returned an HTML sign-in page instead of CSV. In Google Sheets, go to File → Share → Publish to web → CSV and paste that link.'
+        );
         return;
       }
       const fetchedFile = new File([text], urlCheck.suggestedName, { type: 'text/csv' });
-      setSelectedFiles([fetchedFile]);
+      await inspectAndSelectFiles([fetchedFile]);
     } catch {
-      setErrorMsg('Could not fetch remote CSV URL (check network access or CORS / sharing permissions).');
+      setErrorMsg(
+        'Could not fetch remote CSV URL (check CORS or public sharing permissions; Google Sheets requires Publish to web → CSV).'
+      );
     } finally {
       setIsFetchingUrl(false);
     }
@@ -338,22 +387,32 @@ export function UploadView({ isCustomUpload, onBundleProduced, onResetDemo }: Up
       setErrorMsg('Drop or select at least one PhilGEPS 1.5 or mPhilGEPS CSV export');
       return;
     }
+    if (hasSchemaError) {
+      setErrorMsg('Resolve the missing required columns flagged below before running triage.');
+      return;
+    }
     setIsRunning(true);
+    setTriageProgress(null);
     setErrorMsg(null);
     try {
-      const result = await runBrowserTriage(selectedFiles, {
-        preset: currentPreset,
-        minAbcPhp: minAbc,
-        maxAbcPhp: maxAbc,
-        minBusinessDaysBuffer: minBuffer,
-        asOfDate,
-        historicalReplayMode: historicalReplay,
-      });
+      const result = await runBrowserTriage(
+        selectedFiles,
+        {
+          preset: currentPreset,
+          minAbcPhp: minAbc,
+          maxAbcPhp: maxAbc,
+          minBusinessDaysBuffer: minBuffer,
+          asOfDate,
+          historicalReplayMode: historicalReplay,
+        },
+        (progress) => setTriageProgress(progress)
+      );
       onBundleProduced(result);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to parse CSV file');
     } finally {
       setIsRunning(false);
+      setTriageProgress(null);
     }
   };
 
@@ -424,6 +483,36 @@ export function UploadView({ isCustomUpload, onBundleProduced, onResetDemo }: Up
             ) : null}
           </div>
 
+          {inspections.length > 0 ? (
+            <div id="csv-schema-diagnostics" className="schema-check-list" role="status">
+              {inspections.map((item) => (
+                <div
+                  key={item.fileName}
+                  className={`schema-check-item ${item.ok ? 'ok' : 'err'}`}
+                >
+                  {item.ok ? (
+                    <CheckCircle2 size={15} strokeWidth={1.6} style={{ flexShrink: 0, marginTop: 1 }} />
+                  ) : (
+                    <AlertCircle size={15} strokeWidth={1.6} style={{ flexShrink: 0, marginTop: 1 }} />
+                  )}
+                  <div>
+                    <div>
+                      <strong>{item.fileName}</strong> &middot;{' '}
+                      {item.ok
+                        ? `${item.detectedPortal} schema verified (${item.headerCount} columns)`
+                        : 'Schema drift / missing columns'}
+                    </div>
+                    {!item.ok ? (
+                      <div className="schema-missing-detail">
+                        Missing: {item.missingRequiredColumns.join(', ')}
+                      </div>
+                    ) : null}
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : null}
+
           <div className="remote-feed-bar">
             <label htmlFor="remote-csv-url" className="remote-feed-label">
               Or load from a published Google Sheet / HTTPS CSV link
@@ -448,6 +537,9 @@ export function UploadView({ isCustomUpload, onBundleProduced, onResetDemo }: Up
                 {isFetchingUrl ? 'Loading' : 'Load link'}
               </button>
             </div>
+            <p className="remote-feed-hint">
+              Google Sheets: File &rarr; Share &rarr; Publish to web &rarr; Comma-separated values (.csv)
+            </p>
           </div>
 
           {errorMsg ? <div className="error-box">{errorMsg}</div> : null}
@@ -537,12 +629,16 @@ export function UploadView({ isCustomUpload, onBundleProduced, onResetDemo }: Up
               id="run-browser-triage-btn"
               type="button"
               className="btn btn-primary"
-              disabled={isRunning || selectedFiles.length === 0}
+              disabled={isRunning || selectedFiles.length === 0 || hasSchemaError}
               onClick={handleRunTriage}
               style={{ justifyContent: 'center' }}
             >
               <Play size={16} strokeWidth={1.5} />
-              {isRunning ? 'Running triage' : 'Run deterministic triage'}
+              {isRunning
+                ? triageProgress
+                  ? `Processing file ${triageProgress.fileIndex}/${triageProgress.totalFiles} (${triageProgress.rowsProcessed.toLocaleString()} rows)`
+                  : 'Running triage...'
+                : 'Run deterministic triage'}
             </button>
           </div>
         </div>

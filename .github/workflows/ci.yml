@@ -1,0 +1,62 @@
+name: CI Quality & Security Gate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  python-backend:
+    name: Python Backend Tests & Bandit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt bandit
+
+      - name: Run pytest suite
+        run: pytest -q
+
+      - name: Run Bandit static security scan
+        run: bandit -r src -q
+
+  web-and-api:
+    name: Frontend Build, Lint, Security & Parity Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install web dependencies
+        run: npm --prefix web ci
+
+      - name: Typecheck (src + api) and build production bundle
+        run: npm --prefix web run build
+
+      - name: Ensure no source maps are shipped
+        run: test -z "$(find web/dist -name '*.map')"
+
+      - name: Run oxlint (zero warnings/errors)
+        run: npm --prefix web run lint
+
+      - name: Run security, eligibility, parity & CSV fuzz tests
+        run: node --experimental-strip-types --test web/tests/security.test.ts web/tests/parity_fuzz.test.ts

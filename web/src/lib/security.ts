@@ -173,6 +173,7 @@ export function parseWorkspaceBackupJson(
       checklist[cKey] = Boolean(rawChecklist[cKey]);
     }
 
+    const pushedAt = clampString(entry.lastWebhookPushedAt, 40);
     safeDeals[key] = {
       stage,
       noBidReason: stage === 'No-Bid' ? clampString(entry.noBidReason, 120) : '',
@@ -180,6 +181,7 @@ export function parseWorkspaceBackupJson(
       notes: clampString(entry.notes, 4000),
       checklist,
       updatedAt: clampString(entry.updatedAt, 40),
+      ...(pushedAt ? { lastWebhookPushedAt: pushedAt } : {}),
     };
   }
 
@@ -200,6 +202,7 @@ export function parseWorkspaceBackupJson(
     mayorsPermitExpiry: isoDateOrEmpty(rawElig.mayorsPermitExpiry),
     taxClearanceExpiry: isoDateOrEmpty(rawElig.taxClearanceExpiry),
     nfccExpiry: isoDateOrEmpty(rawElig.nfccExpiry),
+    pcabLicenseExpiry: isoDateOrEmpty(rawElig.pcabLicenseExpiry),
   };
 
   let webhookUrl = '';

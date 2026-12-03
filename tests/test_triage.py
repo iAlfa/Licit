@@ -107,3 +107,23 @@ class TestQualificationAndDeterministicScoring:
         assert res.disqualification_breakdown["INSUFFICIENT_LEAD_TIME"] == 1
         assert res.disqualification_breakdown["EXCLUDED_KEYWORD_MATCH"] == 1
         assert res.disqualification_breakdown["BELOW_MIN_ABC"] == 1
+
+    def test_multi_year_ph_holidays_2027_2028(self) -> None:
+        profile = load_supplier_profile(CONFIG_PATH)
+        # 2027 Holy Week: Thu 2027-03-25 and Fri 2027-03-26 are PH holidays
+        as_of_2027 = datetime(2027, 3, 22, 9, 0, tzinfo=MANILA_TZ)
+        closing_2027 = datetime(2027, 3, 29, 10, 0, tzinfo=MANILA_TZ)
+        # Tue 23, Wed 24, Mon 29 => 3 business days
+        assert (
+            count_business_days_remaining(as_of_2027, closing_2027, profile.sla.philippine_holidays)
+            == 3
+        )
+        # 2028 National Heroes Day: Mon 2028-08-28 is a PH holiday
+        as_of_2028 = datetime(2028, 8, 25, 9, 0, tzinfo=MANILA_TZ)
+        closing_2028 = datetime(2028, 8, 29, 10, 0, tzinfo=MANILA_TZ)
+        # Mon 28 excluded -> only Tue 29 => 1 business day
+        assert (
+            count_business_days_remaining(as_of_2028, closing_2028, profile.sla.philippine_holidays)
+            == 1
+        )
+

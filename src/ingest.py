@@ -50,6 +50,8 @@ _DATETIME_FORMATS: Tuple[Tuple[str, bool], ...] = (
     ("%d/%m/%Y %I:%M %p", True),   # Live notices portal: "24/08/2029 9:00 AM"
     ("%d/%m/%Y %H:%M:%S", True),
     ("%d/%m/%Y %H:%M", True),
+    ("%Y-%m-%d %I:%M:%S %p", True),
+    ("%Y-%m-%d %I:%M %p", True),
     ("%Y-%m-%d %H:%M:%S", True),
     ("%Y-%m-%d %H:%M", True),
     ("%d-%b-%Y", False),           # mPhilGEPS Published Date: "14-Jul-2026"

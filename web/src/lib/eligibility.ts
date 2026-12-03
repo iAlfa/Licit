@@ -10,6 +10,7 @@ export interface DocExpiryIssue {
 
 export interface BidEligibilityAssessment {
   isCompetitiveBidding: boolean;
+  isCivilWorks: boolean;
   slccStatus: SlccStatus;
   docBlockers: DocExpiryIssue[];
   docWarningsSoon: DocExpiryIssue[];
@@ -17,11 +18,12 @@ export interface BidEligibilityAssessment {
   summaryBadge: string | null;
 }
 
-const DOC_LABELS: Array<{ key: keyof EligibilityProfile; label: string }> = [
+const DOC_LABELS: Array<{ key: keyof EligibilityProfile; label: string; civilWorksOnly?: boolean }> = [
   { key: 'platinumExpiry', label: 'PhilGEPS Platinum' },
   { key: 'mayorsPermitExpiry', label: "Mayor's Permit" },
   { key: 'taxClearanceExpiry', label: 'BIR Tax Clearance' },
   { key: 'nfccExpiry', label: 'Audited FS / NFCC' },
+  { key: 'pcabLicenseExpiry', label: 'PCAB License', civilWorksOnly: true },
 ];
 
 export function emptyEligibilityProfile(): EligibilityProfile {
@@ -30,9 +32,16 @@ export function emptyEligibilityProfile(): EligibilityProfile {
     mayorsPermitExpiry: '',
     taxClearanceExpiry: '',
     nfccExpiry: '',
+    pcabLicenseExpiry: '',
   };
 }
 
+/**
+ * Single source of truth for determining whether a PhilGEPS procurement mode
+ * is Competitive / Public Bidding (subject to the RA 9184 50% SLCC ceiling).
+ * Alternative Modes of Procurement (SVP, Shopping, Direct Contracting, etc.)
+ * are exempt from the strict 50% Goods SLCC rule.
+ */
 export function isCompetitivePublicBidding(procurementMode: string): boolean {
   const m = procurementMode.trim().toLowerCase();
   if (!m) return false;
@@ -41,11 +50,41 @@ export function isCompetitivePublicBidding(procurementMode: string): boolean {
     m.includes('shopping') ||
     m.includes('direct contracting') ||
     m.includes('repeat order') ||
-    m.includes('agency-to-agency')
+    m.includes('agency-to-agency') ||
+    m.includes('negotiated')
   ) {
     return false;
   }
   return m.includes('public bidding') || m.includes('competitive');
+}
+
+export function evaluateSlccStatus(
+  procurementMode: string,
+  abcPhp: number,
+  maxSlccPhp: number | null
+): SlccStatus {
+  if (maxSlccPhp === null || maxSlccPhp <= 0) {
+    return 'UNCONFIGURED';
+  }
+  if (!isCompetitivePublicBidding(procurementMode)) {
+    return 'EXEMPT_AMP';
+  }
+  // Under RA 9184 / RA 12009 Public Bidding, SLCC must be >= 50% of ABC (ceiling = 2 * SLCC)
+  return abcPhp > maxSlccPhp * 2 ? 'NEEDS_JV' : 'ELIGIBLE';
+}
+
+export function isCivilWorksTender(
+  classification?: string,
+  procurementCategory?: string
+): boolean {
+  const cls = (classification ?? '').trim().toLowerCase();
+  const cat = (procurementCategory ?? '').trim().toLowerCase();
+  return (
+    cls.includes('civil works') ||
+    cls.includes('infrastructure') ||
+    cat.includes('construction projects') ||
+    cat.includes('civil works')
+  );
 }
 
 function diffIsoDays(fromIso: string, toIso: string): number {
@@ -57,19 +96,16 @@ function diffIsoDays(fromIso: string, toIso: string): number {
 }
 
 export function evaluateBidEligibility(
-  bid: Pick<QualifiedBid, 'procurement_mode' | 'abc_php' | 'closing_datetime_pht' | 'slcc_status'>,
+  bid: Pick<
+    QualifiedBid,
+    'procurement_mode' | 'abc_php' | 'closing_datetime_pht' | 'slcc_status'
+  > & { classification?: string; procurement_category?: string },
   eligibility: EligibilityProfile | undefined,
   maxSlccPhp: number | null
 ): BidEligibilityAssessment {
   const competitive = isCompetitivePublicBidding(bid.procurement_mode);
-  let slccStatus: SlccStatus = bid.slcc_status ?? 'UNCONFIGURED';
-  if (!competitive) {
-    slccStatus = 'EXEMPT_AMP';
-  } else if (maxSlccPhp !== null && maxSlccPhp > 0) {
-    slccStatus = bid.abc_php <= maxSlccPhp * 2 ? 'ELIGIBLE' : 'NEEDS_JV';
-  } else {
-    slccStatus = 'UNCONFIGURED';
-  }
+  const civilWorks = isCivilWorksTender(bid.classification, bid.procurement_category);
+  const slccStatus = evaluateSlccStatus(bid.procurement_mode, bid.abc_php, maxSlccPhp);
 
   const closeMatch = /^(\d{4}-\d{2}-\d{2})/.exec(bid.closing_datetime_pht);
   const closingDate = closeMatch ? closeMatch[1] : '';
@@ -79,8 +115,9 @@ export function evaluateBidEligibility(
   const docWarningsSoon: DocExpiryIssue[] = [];
 
   if (closingDate) {
-    for (const { key, label } of DOC_LABELS) {
-      const expiryDate = prof[key];
+    for (const { key, label, civilWorksOnly } of DOC_LABELS) {
+      if (civilWorksOnly && !civilWorks) continue;
+      const expiryDate = prof[key] ?? '';
       if (!expiryDate || !/^\d{4}-\d{2}-\d{2}$/.test(expiryDate)) continue;
       const daysAfterClose = diffIsoDays(closingDate, expiryDate);
       if (daysAfterClose < 0) {
@@ -118,6 +155,7 @@ export function evaluateBidEligibility(
 
   return {
     isCompetitiveBidding: competitive,
+    isCivilWorks: civilWorks,
     slccStatus,
     docBlockers,
     docWarningsSoon,
@@ -136,6 +174,7 @@ export function hasAnyEligibilityConfig(
     eligibility.platinumExpiry ||
       eligibility.mayorsPermitExpiry ||
       eligibility.taxClearanceExpiry ||
-      eligibility.nfccExpiry
+      eligibility.nfccExpiry ||
+      eligibility.pcabLicenseExpiry
   );
 }

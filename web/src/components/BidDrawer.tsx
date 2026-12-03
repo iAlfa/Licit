@@ -148,6 +148,15 @@ export function BidDrawer({
                     : `${assessment.docBlockers.length} docs expire before close`}
                 </span>
               ) : null}
+              {state.lastWebhookPushedAt ? (
+                <span
+                  className="slcc-chip pushed-chip"
+                  style={{ marginTop: 0 }}
+                  title={`Dispatched to webhook on ${state.lastWebhookPushedAt}`}
+                >
+                  Pushed
+                </span>
+              ) : null}
             </div>
             <h2 id="drawer-bid-title" className="drawer-title">
               {bid.notice_title}

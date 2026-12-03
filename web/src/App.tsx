@@ -35,6 +35,7 @@ import {
   parseWorkspaceBackupJson,
 } from './lib/security';
 import {
+  WORKSPACE_STORAGE_KEY,
   bidKey,
   defaultDealState,
   downloadWorkspaceBackup,
@@ -108,13 +109,40 @@ export default function App() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [toolsMenuOpen, setToolsMenuOpen] = useState(false);
   const [backupError, setBackupError] = useState<string | null>(null);
+  const [storageWarning, setStorageWarning] = useState<boolean>(false);
 
   const [rules, setRules] = useState<LiveRulesConfig>(DEFAULT_RULES);
   const [workspace, setWorkspace] = useState<WorkspaceStore>(() => loadWorkspaceStore());
+  const workspaceRef = useRef<WorkspaceStore>(workspace);
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const restoreInputRef = useRef<HTMLInputElement | null>(null);
   const toolsMenuRef = useRef<HTMLDivElement | null>(null);
+
+  const commitWorkspace = (updater: (prev: WorkspaceStore) => WorkspaceStore) => {
+    const next = updater(workspaceRef.current);
+    workspaceRef.current = next;
+    setWorkspace(next);
+    const saved = saveWorkspaceStore(next);
+    setStorageWarning(!saved);
+  };
+
+  useEffect(() => {
+    workspaceRef.current = workspace;
+  }, [workspace]);
+
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== WORKSPACE_STORAGE_KEY || !e.newValue) return;
+      const parsed = parseWorkspaceBackupJson(e.newValue);
+      if (parsed.ok) {
+        workspaceRef.current = parsed.store;
+        setWorkspace(parsed.store);
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
 
   useEffect(() => {
     if (!toolsMenuOpen) return;
@@ -144,7 +172,6 @@ export default function App() {
   }, [mobileMenuOpen]);
 
   useEffect(() => {
-    saveWorkspaceStore(workspace);
     const applyTheme = () => {
       const dark =
         workspace.theme === 'dark' ||
@@ -158,7 +185,7 @@ export default function App() {
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
     mq.addEventListener('change', applyTheme);
     return () => mq.removeEventListener('change', applyTheme);
-  }, [workspace]);
+  }, [workspace.theme]);
 
   useEffect(() => {
     let cancelled = false;
@@ -187,11 +214,11 @@ export default function App() {
       if (!enteredWorkspace || tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (e.key === '/') {
         e.preventDefault();
-        setWorkspace((prev) => (prev.sidebarCollapsed ? { ...prev, sidebarCollapsed: false } : prev));
+        commitWorkspace((prev) => (prev.sidebarCollapsed ? { ...prev, sidebarCollapsed: false } : prev));
         setTimeout(() => searchInputRef.current?.focus(), 0);
       } else if (e.key === '[') {
         e.preventDefault();
-        setWorkspace((prev) => ({ ...prev, sidebarCollapsed: !prev.sidebarCollapsed }));
+        commitWorkspace((prev) => ({ ...prev, sidebarCollapsed: !prev.sidebarCollapsed }));
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -223,7 +250,7 @@ export default function App() {
   }
 
   const handleThemeChange = (theme: ThemeMode) => {
-    setWorkspace((prev) => ({ ...prev, theme }));
+    commitWorkspace((prev) => ({ ...prev, theme }));
   };
 
   if (!enteredWorkspace) {
@@ -257,7 +284,7 @@ export default function App() {
   const dateParts = formatDocketDateParts(metrics.as_of_datetime_pht);
 
   const handleUpdateDeal = (key: string, patch: Partial<DealWorkflowState>) => {
-    setWorkspace((prev) => {
+    commitWorkspace((prev) => {
       const current = prev.deals[key] ?? defaultDealState();
       return {
         ...prev,
@@ -274,7 +301,7 @@ export default function App() {
   };
 
   const handleBulkUpdateDeals = (keys: string[], patch: Partial<DealWorkflowState>) => {
-    setWorkspace((prev) => {
+    commitWorkspace((prev) => {
       const nextDeals = { ...prev.deals };
       const now = new Date().toISOString();
       for (const k of keys) {
@@ -285,15 +312,28 @@ export default function App() {
     });
   };
 
+  const handleMarkBidsWebhookPushed = (keys: string[]) => {
+    if (!keys.length) return;
+    commitWorkspace((prev) => {
+      const nextDeals = { ...prev.deals };
+      const now = new Date().toISOString();
+      for (const k of keys) {
+        const current = nextDeals[k] ?? defaultDealState();
+        nextDeals[k] = { ...current, lastWebhookPushedAt: now };
+      }
+      return { ...prev, deals: nextDeals };
+    });
+  };
+
   const handleEligibilityChange = (nextEligibility: EligibilityProfile) => {
-    setWorkspace((prev) => ({
+    commitWorkspace((prev) => ({
       ...prev,
       eligibility: nextEligibility,
     }));
   };
 
   const handleWebhookUrlChange = (nextUrl: string) => {
-    setWorkspace((prev) => ({
+    commitWorkspace((prev) => ({
       ...prev,
       webhookUrl: nextUrl,
     }));
@@ -313,7 +353,7 @@ export default function App() {
         setBackupError(parsed.error);
         return;
       }
-      setWorkspace((prev) => ({
+      commitWorkspace((prev) => ({
         ...parsed.store,
         sidebarCollapsed: prev.sidebarCollapsed,
       }));
@@ -324,7 +364,7 @@ export default function App() {
 
   const handleToggleSidebarCollapsed = () => {
     setToolsMenuOpen(false);
-    setWorkspace((prev) => ({ ...prev, sidebarCollapsed: !prev.sidebarCollapsed }));
+    commitWorkspace((prev) => ({ ...prev, sidebarCollapsed: !prev.sidebarCollapsed }));
   };
 
   const handleCustomBundle = (nextBundle: TriageBundle) => {
@@ -666,6 +706,26 @@ export default function App() {
         </header>
 
         <main className="content-wrap">
+          {storageWarning ? (
+            <div
+              id="storage-warning-banner"
+              className="storage-warning-banner"
+              role="status"
+            >
+              <span>
+                Browser storage is full or unavailable — changes stay active in this tab only. Export
+                a Workspace JSON backup before closing.
+              </span>
+              <button
+                type="button"
+                className="btn btn-quiet btn-sm"
+                aria-label="Dismiss storage warning"
+                onClick={() => setStorageWarning(false)}
+              >
+                <X size={14} strokeWidth={1.5} />
+              </button>
+            </div>
+          ) : null}
           {backupError ? (
             <div className="error-box" role="alert" style={{ marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
               <span>{backupError}</span>
@@ -689,7 +749,15 @@ export default function App() {
                       {dateParts.year ? <span className="page-title-muted">{dateParts.year}</span> : null}
                     </h1>
                     <p className="page-subtitle">
-                      {metrics.supplier_vertical} &middot; {metrics.input_files.join(' + ')}
+                      {metrics.supplier_vertical} &middot;{' '}
+                      {Array.from(
+                        new Set([
+                          ...(activeBundle.open_tenders?.map((t) => t.s) ?? []),
+                          ...Object.keys(metrics.source_system_breakdown),
+                        ])
+                      )
+                        .sort()
+                        .join(' & ') || 'PhilGEPS 1.5 & mPhilGEPS'}
                     </p>
                   </div>
                   <div className="page-header-actions">
@@ -711,7 +779,14 @@ export default function App() {
                         </select>
                       </label>
                     ) : null}
-                    <div className="source-meta">As-of {metrics.as_of_datetime_pht}</div>
+                    <div className="source-meta-row">
+                      <span
+                        className={`snapshot-pill ${activeBundle.is_custom_upload ? 'live' : 'sample'}`}
+                      >
+                        {activeBundle.is_custom_upload ? 'Live upload' : 'Sample snapshot'}
+                      </span>
+                      <span className="source-meta">As-of {metrics.as_of_datetime_pht}</span>
+                    </div>
                   </div>
                 </div>
                 <OverviewView metrics={metrics} onJumpToPipeline={jumpToPipeline} />
@@ -728,7 +803,14 @@ export default function App() {
                       ({formatWholePhp(metrics.qualified_pipeline_abc_php)})
                     </p>
                   </div>
-                  <div className="source-meta">As-of {metrics.as_of_datetime_pht}</div>
+                  <div className="source-meta-row">
+                    <span
+                      className={`snapshot-pill ${activeBundle.is_custom_upload ? 'live' : 'sample'}`}
+                    >
+                      {activeBundle.is_custom_upload ? 'Live upload' : 'Sample snapshot'}
+                    </span>
+                    <span className="source-meta">As-of {metrics.as_of_datetime_pht}</span>
+                  </div>
                 </div>
                 <PipelineView
                   bids={activeBundle.qualified_bids}
@@ -741,6 +823,7 @@ export default function App() {
                   onEligibilityChange={handleEligibilityChange}
                   webhookUrl={workspace.webhookUrl ?? ''}
                   onWebhookUrlChange={handleWebhookUrlChange}
+                  onMarkBidsWebhookPushed={handleMarkBidsWebhookPushed}
                   slaFilter={slaFilter}
                   onSlaFilterChange={setSlaFilter}
                   globalSearch={globalSearch}
