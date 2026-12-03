@@ -2,6 +2,7 @@ import type { PipelineMetrics } from '../types';
 
 interface KpiStripProps {
   metrics: PipelineMetrics;
+  imminentCount?: number;
 }
 
 function formatCompactPhp(amount: number): string {
@@ -11,7 +12,7 @@ function formatCompactPhp(amount: number): string {
   return `₱${Math.round(amount).toLocaleString('en-PH')}`;
 }
 
-export function KpiStrip({ metrics }: KpiStripProps) {
+export function KpiStrip({ metrics, imminentCount = 0 }: KpiStripProps) {
   const avgDeal =
     metrics.qualified_tenders > 0
       ? metrics.qualified_pipeline_abc_php / metrics.qualified_tenders
@@ -21,16 +22,25 @@ export function KpiStrip({ metrics }: KpiStripProps) {
       ? ((metrics.quarantined_rows / metrics.raw_rows_ingested) * 100).toFixed(1)
       : '0.0';
 
+  const criticalCount = metrics.sla_breakdown.CRITICAL;
+  const dueClass =
+    imminentCount > 0
+      ? 'kpi-figure-urgent'
+      : criticalCount > 0
+        ? 'kpi-figure-soon'
+        : '';
+
   return (
     <section className="kpi-strip" aria-label="Pipeline summary figures">
       <div className="kpi-cell">
         <div className="kpi-label">Due &le;3 days</div>
-        <div
-          className={`kpi-figure ${metrics.sla_breakdown.CRITICAL > 0 ? 'kpi-figure-urgent' : ''}`}
-        >
-          {metrics.sla_breakdown.CRITICAL.toLocaleString()}
-        </div>
+        <div className={`kpi-figure ${dueClass}`}>{criticalCount.toLocaleString()}</div>
         <div className="kpi-delta">
+          {imminentCount > 0 ? (
+            <>
+              <span className="kpi-delta-strong">{imminentCount} due &le;1d</span> &middot;{' '}
+            </>
+          ) : null}
           <span className="kpi-delta-strong">
             {formatCompactPhp(metrics.sla_abc_breakdown.CRITICAL)}
           </span>{' '}

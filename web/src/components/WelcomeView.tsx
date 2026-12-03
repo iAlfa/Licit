@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
   ChevronDown,
-  ChevronRight,
   ChevronUp,
   Moon,
   SlidersHorizontal,
@@ -11,6 +10,13 @@ import {
 import type { LiveRulesConfig, PipelineMetrics, QualifiedBid, ThemeMode, TriageBundle } from '../types';
 import { VERTICAL_PRESETS } from '../lib/presets';
 import { triageCompactOpenTenders } from '../lib/philgepsEngine';
+import {
+  compareBidsByDeadline,
+  formatClosingTimestamp,
+  formatWholePhp,
+  getUrgencyTone,
+  smartCaseProcurementText,
+} from '../lib/formatDisplay';
 
 interface WelcomeViewProps {
   bundle: TriageBundle;
@@ -20,13 +26,6 @@ interface WelcomeViewProps {
   onSelectVertical: (rules: LiveRulesConfig) => void;
   onGoToUpload: () => void;
   className?: string;
-}
-
-function formatCompactPhp(amount: number): string {
-  if (amount >= 1_000_000_000) return `₱${(amount / 1_000_000_000).toFixed(1)}B`;
-  if (amount >= 1_000_000) return `₱${(amount / 1_000_000).toFixed(1)}M`;
-  if (amount >= 1_000) return `₱${Math.round(amount / 1_000)}K`;
-  return `₱${Math.round(amount).toLocaleString('en-PH')}`;
 }
 
 function formatDocketDate(asOfPht: string): string {
@@ -66,7 +65,13 @@ export function WelcomeView({
   const presetSummaries = useMemo(() => {
     const map = new Map<
       string,
-      { metrics: PipelineMetrics; previewBids: QualifiedBid[] }
+      {
+        metrics: PipelineMetrics;
+        previewBids: QualifiedBid[];
+        imminentCount: number;
+        soonCount: number;
+        laterCount: number;
+      }
     >();
     if (!bundle.open_tenders?.length) return map;
     for (const preset of VERTICAL_PRESETS) {
@@ -84,15 +89,24 @@ export function WelcomeView({
         maxSlccPhp: slcc,
         hideExceedsSlcc: false,
       });
-      const urgent = [...res.qualified_bids]
-        .sort(
-          (a, b) =>
-            a.business_days_remaining - b.business_days_remaining ||
-            b.lead_score - a.lead_score ||
-            b.abc_php - a.abc_php
-        )
-        .slice(0, 6);
-      map.set(preset.id, { metrics: res.metrics, previewBids: urgent });
+
+      const sorted = [...res.qualified_bids].sort(compareBidsByDeadline);
+      let imminentCount = 0;
+      let soonCount = 0;
+      let laterCount = 0;
+      for (const b of sorted) {
+        if (b.business_days_remaining <= 1) imminentCount += 1;
+        else if (b.business_days_remaining <= 3) soonCount += 1;
+        else laterCount += 1;
+      }
+
+      map.set(preset.id, {
+        metrics: res.metrics,
+        previewBids: sorted.slice(0, 6),
+        imminentCount,
+        soonCount,
+        laterCount,
+      });
     }
     return map;
   }, [bundle, customMinAbc, customMaxAbc, customSlcc]);
@@ -162,9 +176,7 @@ export function WelcomeView({
                 Active PhilGEPS tenders, ranked by closing deadline
               </h1>
               <p className="welcome-sub">
-                Reads PhilGEPS 1.5 and mPhilGEPS CSV exports in your browser. Filters out closed
-                notices and award-only lines, rolls up multi-item contracts, and tracks remaining
-                Philippine business days.
+                Choose your sector to inspect open PhilGEPS 1.5 and mPhilGEPS contracts due next.
               </p>
             </div>
 
@@ -172,46 +184,81 @@ export function WelcomeView({
               {VERTICAL_PRESETS.map((preset) => {
                 const summary = presetSummaries.get(preset.id);
                 const m = summary?.metrics;
-                const isHovered = preset.id === activePreset.id;
+                const total = Math.max(m?.qualified_tenders ?? 0, 1);
+                const immPct = ((summary?.imminentCount ?? 0) / total) * 100;
+                const soonPct = ((summary?.soonCount ?? 0) / total) * 100;
+                const laterPct = ((summary?.laterCount ?? 0) / total) * 100;
+                const nextBid = summary?.previewBids[0];
+                const isSelected = preset.id === activePreset.id;
+
                 return (
                   <button
                     key={preset.id}
                     id={`choose-vertical-${preset.id}`}
                     type="button"
-                    className={`vertical-row ${isHovered ? 'previewing' : ''}`}
+                    className={`vertical-row ${isSelected ? 'previewing' : ''}`}
                     onMouseEnter={() => setPreviewPresetId(preset.id)}
                     onFocus={() => setPreviewPresetId(preset.id)}
                     onClick={() => handleChoose(preset.id)}
                   >
-                    <div className="vertical-row-main">
-                      <div className="vertical-row-head">
-                        <span className="vertical-row-title">{preset.label}</span>
-                        <span className="vertical-row-metrics">
-                          {m ? (
-                            <>
-                              <span className="mono">{m.qualified_tenders}</span> open &middot;{' '}
-                              <span className="mono">
-                                {formatCompactPhp(m.qualified_pipeline_abc_php)}
-                              </span>
-                            </>
+                    <div className="vertical-row-head">
+                      <span className="vertical-row-title">{preset.label}</span>
+                      <span className="vertical-row-metrics">
+                        {m ? (
+                          <>
+                            <span className="mono">{m.qualified_tenders}</span> open &middot;{' '}
+                            <span className="mono">{formatWholePhp(m.qualified_pipeline_abc_php)}</span>
+                          </>
+                        ) : null}
+                      </span>
+                    </div>
+
+                    {summary && m ? (
+                      <div className="vertical-bar-row">
+                        <div className="vertical-mini-bar" aria-hidden="true">
+                          {immPct > 0 ? (
+                            <span
+                              className="vertical-mini-seg seg-imminent"
+                              style={{ width: `${immPct}%` }}
+                            />
+                          ) : null}
+                          {soonPct > 0 ? (
+                            <span
+                              className="vertical-mini-seg seg-soon"
+                              style={{ width: `${soonPct}%` }}
+                            />
+                          ) : null}
+                          {laterPct > 0 ? (
+                            <span
+                              className="vertical-mini-seg seg-later"
+                              style={{ width: `${laterPct}%` }}
+                            />
+                          ) : null}
+                        </div>
+                        <span className="vertical-urgency-summary">
+                          {summary.imminentCount > 0 ? (
+                            <span className="urgency-imminent">{summary.imminentCount} due &le;1d</span>
+                          ) : null}
+                          {summary.imminentCount > 0 && summary.soonCount > 0 ? ' · ' : ''}
+                          {summary.soonCount > 0 ? (
+                            <span className="urgency-soon">{summary.soonCount} in 2–3d</span>
+                          ) : summary.imminentCount === 0 ? (
+                            <span>{summary.laterCount} open &gt;3d</span>
                           ) : null}
                         </span>
                       </div>
-                      <div className="vertical-row-sub">
-                        <span className="vertical-row-desc">{preset.description}</span>
-                        {m && m.sla_breakdown.CRITICAL > 0 ? (
-                          <span className="vertical-urgent-text">
-                            {m.sla_breakdown.CRITICAL} due &le;3d
-                          </span>
-                        ) : null}
+                    ) : null}
+
+                    {nextBid ? (
+                      <div className="vertical-next-tender">
+                        <span className="vertical-next-time">
+                          Next: {formatClosingTimestamp(nextBid.closing_datetime_pht).short}
+                        </span>
+                        <span className="vertical-next-agency">
+                          {smartCaseProcurementText(nextBid.procuring_entity)}
+                        </span>
                       </div>
-                    </div>
-                    <ChevronRight
-                      size={16}
-                      strokeWidth={1.5}
-                      className="vertical-row-chevron"
-                      aria-hidden="true"
-                    />
+                    ) : null}
                   </button>
                 );
               })}
@@ -289,50 +336,77 @@ export function WelcomeView({
                     </div>
                   </div>
                   <p className="welcome-customize-hint">
-                    Matching counts and the preview ledger update immediately. Select a vertical above to open the desk.
+                    Matching counts and the preview ledger update immediately. Select any sector to open the workspace.
                   </p>
                 </div>
               ) : null}
             </div>
           </div>
 
-          {/* Right column: real tender docket specimen from loaded dataset */}
+          {/* Right column: Flat hairline tender gazette table */}
           <aside className="welcome-specimen" aria-label="Sample closing queue preview">
             <div className="specimen-head">
               <div>
                 <div className="specimen-kicker">{activePreset.label}</div>
                 <div className="specimen-sub">
-                  Closing soonest as of {asOfLabel}
+                  Soonest closing contracts &middot; Cutoff {asOfLabel}
                 </div>
               </div>
               {activeSummary ? (
-                <div className="specimen-total">
-                  {activeSummary.metrics.qualified_tenders} matching bids
-                </div>
+                <button
+                  type="button"
+                  className="specimen-open-btn"
+                  onClick={() => handleChoose(activePreset.id)}
+                >
+                  Open all {activeSummary.metrics.qualified_tenders} &rarr;
+                </button>
               ) : null}
             </div>
 
-            <div className="specimen-list">
-              {(activeSummary?.previewBids ?? []).map((bid) => (
-                <div
-                  key={`${bid.source_system}::${bid.bid_reference_no}`}
-                  className="specimen-row"
-                >
-                  <div className="specimen-row-top">
-                    <span className={`specimen-days tier-${bid.sla_tier}`}>
-                      {bid.business_days_remaining}d left
-                    </span>
-                    <span className="specimen-ref">#{bid.bid_reference_no}</span>
-                    <span className="specimen-budget">{formatCompactPhp(bid.abc_php)}</span>
-                  </div>
-                  <div className="specimen-agency" title={bid.procuring_entity}>
-                    {bid.procuring_entity}
-                  </div>
-                  <div className="specimen-notice" title={bid.notice_title}>
-                    {bid.notice_title}
-                  </div>
-                </div>
-              ))}
+            <div className="specimen-table-wrap">
+              <table className="specimen-table">
+                <thead>
+                  <tr>
+                    <th>Closing (PHT)</th>
+                    <th>Agency &amp; notice</th>
+                    <th className="num">Budget (ABC)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(activeSummary?.previewBids ?? []).map((bid) => {
+                    const closing = formatClosingTimestamp(bid.closing_datetime_pht);
+                    const tone = getUrgencyTone(bid.business_days_remaining);
+                    const agency = smartCaseProcurementText(bid.procuring_entity);
+                    const notice = smartCaseProcurementText(bid.notice_title);
+                    return (
+                      <tr key={`${bid.source_system}::${bid.bid_reference_no}`}>
+                        <td className="specimen-col-close">
+                          <div className="specimen-close-line">
+                            <span className={`specimen-days tone-${tone}`}>
+                              {bid.business_days_remaining}d left
+                            </span>
+                          </div>
+                          <div className="specimen-time">{closing.short}</div>
+                          <div className="specimen-ref-portal">
+                            #{bid.bid_reference_no} &middot; {bid.source_system}
+                          </div>
+                        </td>
+                        <td className="specimen-col-notice">
+                          <div className="specimen-agency" title={bid.procuring_entity}>
+                            {agency}
+                          </div>
+                          <div className="specimen-notice" title={bid.notice_title}>
+                            {notice}
+                          </div>
+                        </td>
+                        <td className="specimen-col-budget num">
+                          {formatWholePhp(bid.abc_php)}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
 
             <div className="specimen-foot">
@@ -340,7 +414,7 @@ export function WelcomeView({
                 {bundle.metrics.raw_rows_ingested.toLocaleString()} raw rows checked &middot;{' '}
                 {bundle.metrics.unique_open_tenders.toLocaleString()} open tenders
               </span>
-              <span>Asia/Manila (PHT)</span>
+              <span>* 5:00 PM PHT assumed</span>
             </div>
           </aside>
         </div>
@@ -350,7 +424,7 @@ export function WelcomeView({
         <span>
           PhilGEPS 1.5 &amp; mPhilGEPS exports processed client-side with RA 9184 business-day calendar
         </span>
-        <span>Hover any vertical to preview its soonest deadlines</span>
+        <span>Select any sector on the left to triage its queue</span>
       </footer>
     </div>
   );

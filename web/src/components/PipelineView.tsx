@@ -31,6 +31,11 @@ import {
   hasAnyEligibilityConfig,
 } from '../lib/eligibility';
 import {
+  formatClosingTimestamp,
+  getUrgencyTone,
+  smartCaseProcurementText,
+} from '../lib/formatDisplay';
+import {
   DEAL_STAGES,
   MAX_WEBHOOK_BATCH_SIZE,
   bidKey,
@@ -940,6 +945,15 @@ export function PipelineView({
                     selectedBid?.source_system === bid.source_system;
                   const isChecked = checkedKeys.has(key);
 
+                  const tone = getUrgencyTone(bid.business_days_remaining);
+                  const badgeTier =
+                    tone === 'imminent'
+                      ? 'CRITICAL'
+                      : tone === 'soon' || bid.sla_tier === 'HIGH'
+                        ? 'HIGH'
+                        : 'STANDARD';
+                  const closing = formatClosingTimestamp(bid.closing_datetime_pht);
+
                   return (
                     <tr
                       key={key}
@@ -968,12 +982,12 @@ export function PipelineView({
                         {bid.rank}
                       </td>
                       <td style={{ whiteSpace: 'nowrap' }}>
-                        <span className={`countdown-chip countdown-${bid.sla_tier}`}>
-                          <span className={`sla-dot dot-${bid.sla_tier.toLowerCase()}`} />
+                        <span className={`countdown-chip countdown-${badgeTier}`}>
+                          <span className={`sla-dot dot-${badgeTier.toLowerCase()}`} />
                           {bid.business_days_remaining}d
                         </span>
                         <div className="cell-meta mono" style={{ whiteSpace: 'nowrap' }}>
-                          {bid.closing_datetime_pht.replace(' PHT', '').replace(' (EOD assumed)', '*')}
+                          {closing.short}
                         </div>
                       </td>
                       <td
@@ -984,16 +998,18 @@ export function PipelineView({
                         <div className="cell-meta">of 100</div>
                       </td>
                       <td>
-                        <div className="ref-code">{bid.bid_reference_no}</div>
+                        <div className="ref-code">#{bid.bid_reference_no}</div>
                         <div className="cell-meta">{bid.source_system}</div>
                       </td>
                       <td className="agency-col">
-                        <div className="cell-main">{bid.procuring_entity}</div>
+                        <div className="cell-main agency-truncate" title={bid.procuring_entity}>
+                          {smartCaseProcurementText(bid.procuring_entity)}
+                        </div>
                         <div className="cell-meta">{bid.region}</div>
                       </td>
                       <td>
                         <div className="title-clamp cell-main" title={bid.notice_title}>
-                          {bid.notice_title}
+                          {smartCaseProcurementText(bid.notice_title)}
                         </div>
                         <div className="cell-meta">
                           {bid.procurement_category} &middot; {bid.line_item_count} item

@@ -9,6 +9,7 @@ import type {
 } from '../types';
 import { evaluateBidEligibility } from '../lib/eligibility';
 import { formatPhp } from '../lib/presets';
+import { getUrgencyTone, smartCaseProcurementText } from '../lib/formatDisplay';
 import {
   CHECKLIST_ITEMS,
   DEAL_STAGES,
@@ -124,10 +125,21 @@ export function BidDrawer({
         <div className="drawer-head">
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <span className={`countdown-chip countdown-${bid.sla_tier}`}>
-                <span className={`sla-dot dot-${bid.sla_tier.toLowerCase()}`} />
-                {bid.business_days_remaining}d left
-              </span>
+              {(() => {
+                const tone = getUrgencyTone(bid.business_days_remaining);
+                const badgeTier =
+                  tone === 'imminent'
+                    ? 'CRITICAL'
+                    : tone === 'soon' || bid.sla_tier === 'HIGH'
+                      ? 'HIGH'
+                      : 'STANDARD';
+                return (
+                  <span className={`countdown-chip countdown-${badgeTier}`}>
+                    <span className={`sla-dot dot-${badgeTier.toLowerCase()}`} />
+                    {bid.business_days_remaining}d left
+                  </span>
+                );
+              })()}
               <span className="ref-code">#{bid.bid_reference_no}</span>
               <span className="cell-meta" style={{ marginTop: 0 }}>
                 {bid.source_system}
@@ -159,7 +171,7 @@ export function BidDrawer({
               ) : null}
             </div>
             <h2 id="drawer-bid-title" className="drawer-title">
-              {bid.notice_title}
+              {smartCaseProcurementText(bid.notice_title)}
             </h2>
           </div>
           <button
@@ -426,7 +438,9 @@ export function BidDrawer({
           <div className="meta-grid">
             <div className="meta-box" style={{ gridColumn: '1 / -1' }}>
               <div className="meta-box-label">Procuring entity</div>
-              <div className="meta-box-val">{bid.procuring_entity}</div>
+              <div className="meta-box-val" title={bid.procuring_entity}>
+                {smartCaseProcurementText(bid.procuring_entity)}
+              </div>
             </div>
             <div className="meta-box">
               <div className="meta-box-label">Region &amp; delivery</div>

@@ -12,6 +12,13 @@ import {
 import type { PipelineMetrics, QualifiedBid, TriageBundle } from '../types';
 import { VERTICAL_PRESETS } from '../lib/presets';
 import {
+  compareBidsByDeadline,
+  formatClosingTimestamp,
+  formatWholePhp,
+  getUrgencyTone,
+  smartCaseProcurementText,
+} from '../lib/formatDisplay';
+import {
   type BrowserTriageProgress,
   type CsvSchemaInspection,
   inspectCsvFiles,
@@ -24,10 +31,6 @@ import {
 } from '../lib/security';
 import { KpiStrip } from './KpiStrip';
 import type { SlaFilter } from './PipelineView';
-
-function formatWholePhp(amount: number): string {
-  return `₱${Math.round(amount).toLocaleString('en-PH')}`;
-}
 
 const DISQUAL_LABELS: Record<string, string> = {
   OUT_OF_SCOPE_CLASSIFICATION: 'Outside classification scope',
@@ -61,13 +64,13 @@ export function OverviewView({
 
   const hasCritical = metrics.sla_breakdown.CRITICAL > 0;
 
+  const imminentCount = useMemo(
+    () => qualifiedBids.filter((b) => b.business_days_remaining <= 1).length,
+    [qualifiedBids]
+  );
+
   const urgentBids = useMemo(() => {
-    const sorted = [...qualifiedBids].sort(
-      (a, b) =>
-        a.business_days_remaining - b.business_days_remaining ||
-        b.lead_score - a.lead_score ||
-        b.abc_php - a.abc_php
-    );
+    const sorted = [...qualifiedBids].sort(compareBidsByDeadline);
     if (hasCritical) {
       return sorted.filter((b) => b.sla_tier === 'CRITICAL').slice(0, 10);
     }
@@ -76,7 +79,7 @@ export function OverviewView({
 
   return (
     <div>
-      <KpiStrip metrics={metrics} />
+      <KpiStrip metrics={metrics} imminentCount={imminentCount} />
 
       {/* Hero: real urgent tenders right on the overview */}
       <section className="panel" aria-label="Due soonest qualified tenders" style={{ marginBottom: 16 }}>
@@ -111,51 +114,59 @@ export function OverviewView({
             <table className="docket-table overview-hero-table">
               <thead>
                 <tr>
-                  <th>Window</th>
-                  <th>Ref no.</th>
+                  <th>Closing (PHT)</th>
+                  <th>Portal &amp; ref no.</th>
                   <th>Procuring agency</th>
                   <th>Notice</th>
                   <th className="num">Budget (ABC)</th>
                 </tr>
               </thead>
               <tbody>
-                {urgentBids.map((bid) => (
-                  <tr
-                    key={`${bid.source_system}::${bid.bid_reference_no}`}
-                    className="clickable"
-                    onClick={() => onSelectBid(bid)}
-                  >
-                    <td>
-                      <span className={`countdown-chip countdown-${bid.sla_tier}`}>
-                        <span className={`sla-dot dot-${bid.sla_tier.toLowerCase()}`} />
-                        {bid.business_days_remaining}d left
-                      </span>
-                      <div className="cell-meta mono" style={{ whiteSpace: 'nowrap' }}>
-                        {bid.closing_datetime_pht.slice(0, 10)}
-                      </div>
-                    </td>
-                    <td>
-                      <span className="ref-code">#{bid.bid_reference_no}</span>
-                      <div className="cell-meta">{bid.source_system}</div>
-                    </td>
-                    <td className="agency-col">
-                      <div className="cell-main agency-truncate" title={bid.procuring_entity}>
-                        {bid.procuring_entity}
-                      </div>
-                      <div className="cell-meta">{bid.region}</div>
-                    </td>
-                    <td>
-                      <div className="cell-main title-clamp" title={bid.notice_title}>
-                        {bid.notice_title}
-                      </div>
-                      <div className="cell-meta">
-                        {bid.procurement_category}
-                        {bid.line_item_count > 1 ? ` · ${bid.line_item_count} line items` : ''}
-                      </div>
-                    </td>
-                    <td className="num cell-main">{formatWholePhp(bid.abc_php)}</td>
-                  </tr>
-                ))}
+                {urgentBids.map((bid) => {
+                  const closing = formatClosingTimestamp(bid.closing_datetime_pht);
+                  const tone = getUrgencyTone(bid.business_days_remaining);
+                  const badgeTier =
+                    tone === 'imminent' ? 'CRITICAL' : tone === 'soon' ? 'HIGH' : 'STANDARD';
+                  const agencyText = smartCaseProcurementText(bid.procuring_entity);
+                  const noticeText = smartCaseProcurementText(bid.notice_title);
+                  return (
+                    <tr
+                      key={`${bid.source_system}::${bid.bid_reference_no}`}
+                      className="clickable"
+                      onClick={() => onSelectBid(bid)}
+                    >
+                      <td>
+                        <span className={`countdown-chip countdown-${badgeTier}`}>
+                          <span className={`sla-dot dot-${badgeTier.toLowerCase()}`} />
+                          {bid.business_days_remaining}d left
+                        </span>
+                        <div className="cell-meta mono" style={{ whiteSpace: 'nowrap' }}>
+                          {closing.short}
+                        </div>
+                      </td>
+                      <td>
+                        <span className="ref-code">#{bid.bid_reference_no}</span>
+                        <div className="cell-meta">{bid.source_system}</div>
+                      </td>
+                      <td className="agency-col">
+                        <div className="cell-main agency-truncate" title={bid.procuring_entity}>
+                          {agencyText}
+                        </div>
+                        <div className="cell-meta">{bid.region}</div>
+                      </td>
+                      <td>
+                        <div className="cell-main title-clamp" title={bid.notice_title}>
+                          {noticeText}
+                        </div>
+                        <div className="cell-meta">
+                          {bid.procurement_category}
+                          {bid.line_item_count > 1 ? ` · ${bid.line_item_count} line items` : ''}
+                        </div>
+                      </td>
+                      <td className="num cell-main">{formatWholePhp(bid.abc_php)}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -239,7 +250,7 @@ export function OverviewView({
               <div className="chart-row" key={ag.agency}>
                 <div className="chart-row-agency">
                   <div className="chart-row-label" title={ag.agency}>
-                    {ag.agency}
+                    {smartCaseProcurementText(ag.agency)}
                   </div>
                   <div className="cell-meta">
                     {ag.qualified_bids} tender{ag.qualified_bids === 1 ? '' : 's'}
