@@ -2,13 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   BarChart3,
-  Check,
   ChevronUp,
   Download,
   FileSpreadsheet,
   ListFilter,
   Menu,
-  Monitor,
   Moon,
   MoreHorizontal,
   PanelLeftClose,
@@ -51,8 +49,8 @@ type ActiveView = 'overview' | 'pipeline' | 'exceptions' | 'upload';
 
 const VIEW_LABELS: Record<ActiveView, string> = {
   overview: 'Overview',
-  pipeline: 'Pipeline',
-  exceptions: 'Exceptions',
+  pipeline: 'Bid queue',
+  exceptions: 'Filtered out',
   upload: 'Upload CSV',
 };
 
@@ -102,7 +100,6 @@ export default function App() {
   // First-time landing state: start at Welcome vertical selector before entering workspace
   const [enteredWorkspace, setEnteredWorkspace] = useState<boolean>(false);
   const [welcomeTransition, setWelcomeTransition] = useState<'idle' | 'entering' | 'leaving'>('idle');
-  const [welcomeSlide, setWelcomeSlide] = useState<number>(0);
   const [activeView, setActiveView] = useState<ActiveView>('overview');
   const [slaFilter, setSlaFilter] = useState<SlaFilter>('ALL');
   const [selectedBid, setSelectedBid] = useState<QualifiedBid | null>(null);
@@ -117,14 +114,6 @@ export default function App() {
 
   const restoreInputRef = useRef<HTMLInputElement | null>(null);
   const toolsMenuRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    if (enteredWorkspace) return;
-    const id = window.setInterval(() => {
-      setWelcomeSlide((prev) => (prev + 1) % 3);
-    }, 5500);
-    return () => window.clearInterval(id);
-  }, [enteredWorkspace]);
 
   useEffect(() => {
     if (welcomeTransition === 'idle') return;
@@ -271,6 +260,13 @@ export default function App() {
     commitWorkspace((prev) => ({ ...prev, theme }));
   };
 
+  const isDark =
+    workspace.theme === 'dark' ||
+    (workspace.theme === 'system' &&
+      typeof window !== 'undefined' &&
+      window.matchMedia &&
+      window.matchMedia('(prefers-color-scheme: dark)').matches);
+
   if (!enteredWorkspace) {
     return (
       <WelcomeView
@@ -279,7 +275,6 @@ export default function App() {
         onThemeChange={handleThemeChange}
         initialSlccPhp={rules.maxSlccPhp}
         className={welcomeTransition === 'entering' ? 'welcome-entering' : ''}
-        activeSlide={welcomeSlide}
         onSelectVertical={(nextRules) => {
           setRules(nextRules);
           setSlaFilter('ALL');
@@ -298,11 +293,6 @@ export default function App() {
   }
 
   const { metrics } = activeBundle;
-  const accounted =
-    metrics.valid_line_item_rows +
-    metrics.quarantined_rows +
-    metrics.future_published_excluded_rows;
-  const isReconciled = accounted === metrics.raw_rows_ingested;
   const dateParts = formatDocketDateParts(metrics.as_of_datetime_pht);
 
   const handleUpdateDeal = (key: string, patch: Partial<DealWorkflowState>) => {
@@ -516,29 +506,28 @@ export default function App() {
           <button
             id="tab-pipeline"
             type="button"
-            title={`Pipeline (${metrics.qualified_tenders})`}
+            title={`Bid queue (${metrics.qualified_tenders})`}
             className={`nav-row ${activeView === 'pipeline' ? 'active' : ''}`}
             onClick={() => navigate('pipeline')}
           >
             <span className="nav-row-icon">
               <ListFilter size={16} strokeWidth={1.5} />
             </span>
-            <span className="nav-row-label">Pipeline</span>
+            <span className="nav-row-label">Bid queue</span>
             <span className="nav-row-count">{metrics.qualified_tenders}</span>
           </button>
 
           <button
             id="tab-exceptions"
             type="button"
-            title={`Exceptions (${metrics.quarantined_rows.toLocaleString()})`}
+            title={`Filtered out (${metrics.quarantined_rows.toLocaleString()} closed or invalid rows)`}
             className={`nav-row ${activeView === 'exceptions' ? 'active' : ''}`}
             onClick={() => navigate('exceptions')}
           >
             <span className="nav-row-icon">
               <AlertTriangle size={16} strokeWidth={1.5} />
             </span>
-            <span className="nav-row-label">Exceptions</span>
-            <span className="nav-row-count">{metrics.quarantined_rows.toLocaleString()}</span>
+            <span className="nav-row-label">Filtered out</span>
           </button>
 
           <button
@@ -556,39 +545,18 @@ export default function App() {
         </nav>
 
         <div className="sidebar-foot">
-
-          <div className="theme-switch" role="group" aria-label="Appearance theme">
-            <button
-              id="theme-light-btn"
-              type="button"
-              className={`theme-btn ${workspace.theme === 'light' ? 'active' : ''}`}
-              onClick={() => handleThemeChange('light')}
-              title="Warm Stone Light"
-            >
-              <Sun size={14} strokeWidth={1.5} />
-              <span>Light</span>
-            </button>
-            <button
-              id="theme-dark-btn"
-              type="button"
-              className={`theme-btn ${workspace.theme === 'dark' ? 'active' : ''}`}
-              onClick={() => handleThemeChange('dark')}
-              title="Graphite Dark"
-            >
-              <Moon size={14} strokeWidth={1.5} />
-              <span>Dark</span>
-            </button>
-            <button
-              id="theme-system-btn"
-              type="button"
-              className={`theme-btn ${workspace.theme === 'system' ? 'active' : ''}`}
-              onClick={() => handleThemeChange('system')}
-              title="Follow system appearance"
-            >
-              <Monitor size={14} strokeWidth={1.5} />
-              <span>Auto</span>
-            </button>
-          </div>
+          <button
+            id="theme-toggle-btn"
+            type="button"
+            className="sidebar-menu-trigger"
+            title={isDark ? 'Switch to light paper' : 'Switch to dark charcoal'}
+            onClick={() => handleThemeChange(isDark ? 'light' : 'dark')}
+          >
+            <span className="sidebar-menu-trigger-left">
+              {isDark ? <Sun size={15} strokeWidth={1.5} /> : <Moon size={15} strokeWidth={1.5} />}
+              <span>{isDark ? 'Light paper' : 'Dark charcoal'}</span>
+            </span>
+          </button>
 
           <div className="sidebar-menu-wrap" ref={toolsMenuRef}>
             <input
@@ -675,17 +643,9 @@ export default function App() {
                 <Menu size={16} strokeWidth={1.5} />
               </button>
               <span className="breadcrumb">{VIEW_LABELS[activeView]}</span>
-              {isReconciled ? (
-                <span className="reconcile-note">
-                  <Check size={16} strokeWidth={1.5} style={{ color: 'var(--sla-standard)' }} />
-                  <span>100% reconciled</span>
-                </span>
-              ) : null}
-              {activeBundle.is_custom_upload ? (
-                <span className="custom-tag" style={{ fontSize: 12, color: 'var(--accent-ink)', fontFamily: 'var(--font-mono)' }}>
-                  Custom CSV
-                </span>
-              ) : null}
+              <span className="topbar-meta">
+                {activeBundle.is_custom_upload ? 'Uploaded CSV' : 'Q3 2026 sample'}
+              </span>
             </div>
 
             <div className="topbar-right">
@@ -761,6 +721,7 @@ export default function App() {
                     </h1>
                     <p className="page-subtitle">
                       {metrics.supplier_vertical} &middot;{' '}
+                      {activeBundle.is_custom_upload ? 'Your CSV upload' : 'Q3 2026 sample dataset'} &middot;{' '}
                       {Array.from(
                         new Set([
                           ...(activeBundle.open_tenders?.map((t) => t.s) ?? []),
@@ -774,7 +735,7 @@ export default function App() {
                   <div className="page-header-actions">
                     {activeBundle.open_tenders?.length ? (
                       <label className="overview-vertical-picker">
-                        <span className="overview-vertical-label">Supplier vertical</span>
+                        <span className="overview-vertical-label">Vertical</span>
                         <select
                           id="overview-vertical-select"
                           className="select"
@@ -790,38 +751,30 @@ export default function App() {
                         </select>
                       </label>
                     ) : null}
-                    <div className="source-meta-row">
-                      <span
-                        className={`snapshot-pill ${activeBundle.is_custom_upload ? 'live' : 'sample'}`}
-                      >
-                        {activeBundle.is_custom_upload ? 'Live upload' : 'Sample snapshot'}
-                      </span>
-                      <span className="source-meta">As-of {metrics.as_of_datetime_pht}</span>
-                    </div>
+                    <div className="source-meta">Cutoff {metrics.as_of_datetime_pht}</div>
                   </div>
                 </div>
-                <OverviewView metrics={metrics} onJumpToPipeline={jumpToPipeline} />
+                <OverviewView
+                  metrics={metrics}
+                  qualifiedBids={activeBundle.qualified_bids}
+                  onSelectBid={setSelectedBid}
+                  onJumpToPipeline={jumpToPipeline}
+                />
               </>
             ) : activeView === 'pipeline' ? (
               <>
                 <div className="page-header" style={{ marginBottom: 16 }}>
                   <div>
-                    <h1 className="page-title" style={{ fontSize: 24 }}>
-                      Qualified bid queue
+                    <h1 className="page-title" style={{ fontSize: 26 }}>
+                      Bid queue
                     </h1>
                     <p className="page-subtitle">
-                      {metrics.supplier_vertical} &middot; {metrics.qualified_tenders} open tenders
-                      ({formatWholePhp(metrics.qualified_pipeline_abc_php)})
+                      {metrics.supplier_vertical} &middot; {metrics.qualified_tenders} open tenders (
+                      {formatWholePhp(metrics.qualified_pipeline_abc_php)}) &middot;{' '}
+                      {activeBundle.is_custom_upload ? 'Your CSV upload' : 'Q3 2026 sample'}
                     </p>
                   </div>
-                  <div className="source-meta-row">
-                    <span
-                      className={`snapshot-pill ${activeBundle.is_custom_upload ? 'live' : 'sample'}`}
-                    >
-                      {activeBundle.is_custom_upload ? 'Live upload' : 'Sample snapshot'}
-                    </span>
-                    <span className="source-meta">As-of {metrics.as_of_datetime_pht}</span>
-                  </div>
+                  <div className="source-meta">Cutoff {metrics.as_of_datetime_pht}</div>
                 </div>
                 <PipelineView
                   bids={activeBundle.qualified_bids}
@@ -847,15 +800,15 @@ export default function App() {
               <>
                 <div className="page-header" style={{ marginBottom: 16 }}>
                   <div>
-                    <h1 className="page-title" style={{ fontSize: 24 }}>
-                      Quarantined exceptions
+                    <h1 className="page-title" style={{ fontSize: 26 }}>
+                      Filtered &amp; disqualified rows
                     </h1>
                     <p className="page-subtitle">
-                      {metrics.quarantined_rows.toLocaleString()} dirty or expired rows isolated
-                      from {metrics.raw_rows_ingested.toLocaleString()} raw rows
+                      {metrics.quarantined_rows.toLocaleString()} closed, award-only, or malformed
+                      lines dropped from {metrics.raw_rows_ingested.toLocaleString()} raw rows
                     </p>
                   </div>
-                  <div className="source-meta">As-of {metrics.as_of_datetime_pht}</div>
+                  <div className="source-meta">Cutoff {metrics.as_of_datetime_pht}</div>
                 </div>
                 <ExceptionsView
                   metrics={metrics}
@@ -869,11 +822,11 @@ export default function App() {
               <>
                 <div className="page-header" style={{ marginBottom: 16 }}>
                   <div>
-                    <h1 className="page-title" style={{ fontSize: 24 }}>
+                    <h1 className="page-title" style={{ fontSize: 26 }}>
                       Upload PhilGEPS CSV
                     </h1>
                     <p className="page-subtitle">
-                      Run deterministic qualification and SLA triage on your own local exports
+                      Run matching rules and closing-date ranking directly on your own exports
                     </p>
                   </div>
                 </div>
@@ -903,7 +856,6 @@ export default function App() {
         theme={workspace.theme}
         onThemeChange={handleThemeChange}
         initialSlccPhp={rules.maxSlccPhp}
-        activeSlide={welcomeSlide}
         className="welcome-leaving"
         onSelectVertical={() => {}}
         onGoToUpload={() => {}}

@@ -83,9 +83,9 @@ export function ExceptionsView({
       <section className="panel panel-pad" style={{ marginBottom: 16 }}>
         <div className="panel-head">
           <div>
-            <h2 className="panel-title">Quarantine breakdown</h2>
+            <h2 className="panel-title">Filter breakdown</h2>
             <p className="panel-sub">
-              Every rejected row is isolated with its source CSV line number and failure code
+              Closed, award-only, and invalid CSV lines kept out of your active queue, logged by source row
             </p>
           </div>
           {isCustomUpload && allExceptions ? (
@@ -96,7 +96,7 @@ export function ExceptionsView({
               onClick={() => triggerCsvDownload(allExceptions, 'exceptions_log.csv')}
             >
               <Download size={16} strokeWidth={1.5} />
-              Export exceptions ({totalExceptionsCount.toLocaleString()})
+              Export filtered log ({totalExceptionsCount.toLocaleString()})
             </button>
           ) : (
             <a
@@ -106,7 +106,7 @@ export function ExceptionsView({
               className="btn btn-secondary"
             >
               <Download size={16} strokeWidth={1.5} />
-              Download exceptions ({totalExceptionsCount.toLocaleString()})
+              Download filtered log ({totalExceptionsCount.toLocaleString()})
             </a>
           )}
         </div>
@@ -297,9 +297,9 @@ export function ExceptionsView({
         <div className="table-foot">
           <span>
             Previewing <span className="mono">{Math.min(filteredPreview.length, 120)}</span> of{' '}
-            <span className="mono">{totalExceptionsCount.toLocaleString()}</span> quarantined rows
+            <span className="mono">{totalExceptionsCount.toLocaleString()}</span> filtered rows
           </span>
-          <span>Full 100% audit trail available via exceptions_log.csv download</span>
+          <span>Full CSV audit trail available via exceptions_log.csv download</span>
         </div>
       </section>
     </div>

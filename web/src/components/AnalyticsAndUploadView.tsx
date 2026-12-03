@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowRight,
@@ -9,7 +9,7 @@ import {
   RotateCcw,
   Upload,
 } from 'lucide-react';
-import type { PipelineMetrics, TriageBundle } from '../types';
+import type { PipelineMetrics, QualifiedBid, TriageBundle } from '../types';
 import { VERTICAL_PRESETS } from '../lib/presets';
 import {
   type BrowserTriageProgress,
@@ -29,12 +29,30 @@ function formatWholePhp(amount: number): string {
   return `₱${Math.round(amount).toLocaleString('en-PH')}`;
 }
 
+const DISQUAL_LABELS: Record<string, string> = {
+  OUT_OF_SCOPE_CLASSIFICATION: 'Outside classification scope',
+  BELOW_MIN_ABC: 'Below minimum budget',
+  ABOVE_MAX_ABC: 'Above maximum budget',
+  EXCLUDED_KEYWORD_MATCH: 'Excluded notice keywords',
+  NON_TARGET_VERTICAL: 'Outside selected vertical',
+  INSUFFICIENT_LEAD_TIME: 'Below minimum lead-time days',
+  EXCEEDS_2X_SLCC: 'Exceeds 2× SLCC ceiling',
+  EXPIRED_PAST_CLOSING: 'Past closing deadline',
+};
+
 interface OverviewViewProps {
   metrics: PipelineMetrics;
+  qualifiedBids: QualifiedBid[];
+  onSelectBid: (bid: QualifiedBid) => void;
   onJumpToPipeline: (tier?: SlaFilter) => void;
 }
 
-export function OverviewView({ metrics, onJumpToPipeline }: OverviewViewProps) {
+export function OverviewView({
+  metrics,
+  qualifiedBids,
+  onSelectBid,
+  onJumpToPipeline,
+}: OverviewViewProps) {
   const maxAgencyAbc = Math.max(...metrics.top_agencies.map((a) => a.total_abc_php), 1);
   const totalBids = Math.max(metrics.qualified_tenders, 1);
   const critPct = (metrics.sla_breakdown.CRITICAL / totalBids) * 100;
@@ -43,66 +61,147 @@ export function OverviewView({ metrics, onJumpToPipeline }: OverviewViewProps) {
 
   const hasCritical = metrics.sla_breakdown.CRITICAL > 0;
 
+  const urgentBids = useMemo(() => {
+    const sorted = [...qualifiedBids].sort(
+      (a, b) =>
+        a.business_days_remaining - b.business_days_remaining ||
+        b.lead_score - a.lead_score ||
+        b.abc_php - a.abc_php
+    );
+    if (hasCritical) {
+      return sorted.filter((b) => b.sla_tier === 'CRITICAL').slice(0, 10);
+    }
+    return sorted.slice(0, 8);
+  }, [qualifiedBids, hasCritical]);
+
   return (
     <div>
       <KpiStrip metrics={metrics} />
 
-      {/* Deadline Pressure Proportion Card + 1-click transition to Operational Queue */}
-      <section className="sla-strip-card" aria-label="SLA deadline distribution">
-        <div className="sla-strip-head">
-          <div>
-            <div className="sla-strip-title">Deadline pressure across qualified bids</div>
-            <div className="cell-meta" style={{ marginTop: 2 }}>
-              Remaining Philippine business days (excludes weekends &amp; PH holidays)
+      {/* Hero: real urgent tenders right on the overview */}
+      <section className="panel" aria-label="Due soonest qualified tenders" style={{ marginBottom: 16 }}>
+        <div className="panel-pad" style={{ paddingBottom: 12 }}>
+          <div className="panel-head" style={{ marginBottom: 0 }}>
+            <div>
+              <h2 className="panel-title">
+                {hasCritical
+                  ? `Closing within 3 business days (${metrics.sla_breakdown.CRITICAL})`
+                  : 'Soonest closing tenders'}
+              </h2>
+              <p className="panel-sub">
+                Select any row to inspect scoring, SLCC capacity, and bid checklist
+              </p>
             </div>
-          </div>
-
-          <div className="sla-strip-actions">
-            <div className="sla-strip-legend">
-              <button
-                type="button"
-                className="legend-item"
-                onClick={() => onJumpToPipeline('CRITICAL')}
-              >
-                <span className="sla-dot dot-critical" />
-                <span>Critical &le;3d</span>
-                <strong>{metrics.sla_breakdown.CRITICAL}</strong>
-                <span>({formatWholePhp(metrics.sla_abc_breakdown.CRITICAL)})</span>
-              </button>
-              <button
-                type="button"
-                className="legend-item"
-                onClick={() => onJumpToPipeline('HIGH')}
-              >
-                <span className="sla-dot dot-high" />
-                <span>High 4–7d</span>
-                <strong>{metrics.sla_breakdown.HIGH}</strong>
-                <span>({formatWholePhp(metrics.sla_abc_breakdown.HIGH)})</span>
-              </button>
-              <button
-                type="button"
-                className="legend-item"
-                onClick={() => onJumpToPipeline('STANDARD')}
-              >
-                <span className="sla-dot dot-standard" />
-                <span>Standard &gt;7d</span>
-                <strong>{metrics.sla_breakdown.STANDARD}</strong>
-                <span>({formatWholePhp(metrics.sla_abc_breakdown.STANDARD)})</span>
-              </button>
-            </div>
-
             <button
               id="overview-open-bids-cta"
               type="button"
-              className="btn btn-primary"
-              onClick={() => onJumpToPipeline(hasCritical ? 'CRITICAL' : 'ALL')}
+              className="btn btn-quiet btn-sm"
+              onClick={() => onJumpToPipeline('ALL')}
             >
-              <span>
-                {hasCritical
-                  ? `Open ${metrics.sla_breakdown.CRITICAL} critical bids`
-                  : `Open ${metrics.qualified_tenders} qualified bids`}
-              </span>
-              <ArrowRight size={16} strokeWidth={1.5} />
+              <span>Full bid queue ({metrics.qualified_tenders})</span>
+              <ArrowRight size={14} strokeWidth={1.5} />
+            </button>
+          </div>
+        </div>
+
+        {urgentBids.length === 0 ? (
+          <div className="empty-state">No open tenders match the current rules</div>
+        ) : (
+          <div className="table-scroll">
+            <table className="docket-table overview-hero-table">
+              <thead>
+                <tr>
+                  <th>Window</th>
+                  <th>Ref no.</th>
+                  <th>Procuring agency</th>
+                  <th>Notice</th>
+                  <th className="num">Budget (ABC)</th>
+                </tr>
+              </thead>
+              <tbody>
+                {urgentBids.map((bid) => (
+                  <tr
+                    key={`${bid.source_system}::${bid.bid_reference_no}`}
+                    className="clickable"
+                    onClick={() => onSelectBid(bid)}
+                  >
+                    <td>
+                      <span className={`countdown-chip countdown-${bid.sla_tier}`}>
+                        <span className={`sla-dot dot-${bid.sla_tier.toLowerCase()}`} />
+                        {bid.business_days_remaining}d left
+                      </span>
+                      <div className="cell-meta mono" style={{ whiteSpace: 'nowrap' }}>
+                        {bid.closing_datetime_pht.slice(0, 10)}
+                      </div>
+                    </td>
+                    <td>
+                      <span className="ref-code">#{bid.bid_reference_no}</span>
+                      <div className="cell-meta">{bid.source_system}</div>
+                    </td>
+                    <td className="agency-col">
+                      <div className="cell-main agency-truncate" title={bid.procuring_entity}>
+                        {bid.procuring_entity}
+                      </div>
+                      <div className="cell-meta">{bid.region}</div>
+                    </td>
+                    <td>
+                      <div className="cell-main title-clamp" title={bid.notice_title}>
+                        {bid.notice_title}
+                      </div>
+                      <div className="cell-meta">
+                        {bid.procurement_category}
+                        {bid.line_item_count > 1 ? ` · ${bid.line_item_count} line items` : ''}
+                      </div>
+                    </td>
+                    <td className="num cell-main">{formatWholePhp(bid.abc_php)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {/* Compact Deadline Pressure Proportion Strip */}
+      <section className="sla-strip-card" aria-label="Deadline pressure across qualified bids">
+        <div className="sla-strip-head">
+          <div>
+            <div className="sla-strip-title">Deadline split across all {metrics.qualified_tenders} tenders</div>
+            <div className="cell-meta" style={{ marginTop: 2 }}>
+              Philippine business days left (weekends &amp; PH holidays excluded)
+            </div>
+          </div>
+
+          <div className="sla-strip-legend">
+            <button
+              type="button"
+              className="legend-item"
+              onClick={() => onJumpToPipeline('CRITICAL')}
+            >
+              <span className="sla-dot dot-critical" />
+              <span>&le;3d</span>
+              <strong>{metrics.sla_breakdown.CRITICAL}</strong>
+              <span>({formatWholePhp(metrics.sla_abc_breakdown.CRITICAL)})</span>
+            </button>
+            <button
+              type="button"
+              className="legend-item"
+              onClick={() => onJumpToPipeline('HIGH')}
+            >
+              <span className="sla-dot dot-high" />
+              <span>4–7d</span>
+              <strong>{metrics.sla_breakdown.HIGH}</strong>
+              <span>({formatWholePhp(metrics.sla_abc_breakdown.HIGH)})</span>
+            </button>
+            <button
+              type="button"
+              className="legend-item"
+              onClick={() => onJumpToPipeline('STANDARD')}
+            >
+              <span className="sla-dot dot-standard" />
+              <span>&gt;7d</span>
+              <strong>{metrics.sla_breakdown.STANDARD}</strong>
+              <span>({formatWholePhp(metrics.sla_abc_breakdown.STANDARD)})</span>
             </button>
           </div>
         </div>
@@ -120,30 +219,30 @@ export function OverviewView({ metrics, onJumpToPipeline }: OverviewViewProps) {
         </div>
       </section>
 
-      {/* Asymmetric 2fr : 1fr editorial pair — one dominant chart beside a narrower ledger */}
+      {/* Asymmetric 2fr : 1fr editorial pair — top agencies beside intake audit */}
       <div className="editorial-grid">
         <section className="panel panel-pad">
           <div className="panel-head">
             <div>
               <h2 className="panel-title">Top procuring agencies</h2>
-              <p className="panel-sub">Qualified pipeline budget in PHP</p>
+              <p className="panel-sub">Matching pipeline budget in PHP</p>
             </div>
             <span className="cell-meta" style={{ marginTop: 0 }}>
-              {metrics.top_agencies.length} agencies shown
+              {metrics.top_agencies.length} agencies
             </span>
           </div>
 
           {metrics.top_agencies.length === 0 ? (
-            <div className="empty-state">No qualified bids in current run</div>
+            <div className="empty-state">No matching tenders in current run</div>
           ) : (
             metrics.top_agencies.map((ag, idx) => (
               <div className="chart-row" key={ag.agency}>
-                <div>
+                <div className="chart-row-agency">
                   <div className="chart-row-label" title={ag.agency}>
                     {ag.agency}
                   </div>
                   <div className="cell-meta">
-                    {ag.qualified_bids} qualified bid{ag.qualified_bids === 1 ? '' : 's'}
+                    {ag.qualified_bids} tender{ag.qualified_bids === 1 ? '' : 's'}
                   </div>
                 </div>
                 <div className="chart-row-val">{formatWholePhp(ag.total_abc_php)}</div>
@@ -164,32 +263,32 @@ export function OverviewView({ metrics, onJumpToPipeline }: OverviewViewProps) {
         <section className="panel panel-pad">
           <div className="panel-head">
             <div>
-              <h2 className="panel-title">Reconciliation ledger</h2>
-              <p className="panel-sub">Every ingested row accounted for</p>
+              <h2 className="panel-title">Intake audit</h2>
+              <p className="panel-sub">How raw CSV lines map to this queue</p>
             </div>
           </div>
 
           <div className="ledger-list">
             <div className="ledger-row">
-              <span className="ledger-row-label">Raw rows ingested</span>
+              <span className="ledger-row-label">Raw CSV rows read</span>
               <span className="ledger-row-val">{metrics.raw_rows_ingested.toLocaleString()}</span>
             </div>
             <div className="ledger-row">
-              <span className="ledger-row-label">Published after as-of date</span>
+              <span className="ledger-row-label">Published after cutoff date</span>
               <span className="ledger-row-val">
                 {metrics.future_published_excluded_rows.toLocaleString()}
               </span>
             </div>
             <div className="ledger-row">
-              <span className="ledger-row-label">Quarantined to exceptions</span>
+              <span className="ledger-row-label">Filtered out (closed or invalid)</span>
               <span className="ledger-row-val">{metrics.quarantined_rows.toLocaleString()}</span>
             </div>
             <div className="ledger-row">
-              <span className="ledger-row-label">Valid open line-item rows</span>
+              <span className="ledger-row-label">Open line-item rows</span>
               <span className="ledger-row-val">{metrics.valid_line_item_rows.toLocaleString()}</span>
             </div>
             <div className="ledger-row">
-              <span className="ledger-row-label">Multi-item rows rolled up</span>
+              <span className="ledger-row-label">Multi-item lines rolled up</span>
               <span className="ledger-row-val">{metrics.rolled_up_line_items.toLocaleString()}</span>
             </div>
             <div className="ledger-row">
@@ -197,7 +296,7 @@ export function OverviewView({ metrics, onJumpToPipeline }: OverviewViewProps) {
               <span className="ledger-row-val">{metrics.unique_open_tenders.toLocaleString()}</span>
             </div>
             <div className="ledger-row">
-              <span className="ledger-row-label">Qualified bids</span>
+              <span className="ledger-row-label">Matching your vertical</span>
               <span className="ledger-row-val" style={{ color: 'var(--accent-ink)' }}>
                 {metrics.qualified_tenders.toLocaleString()}
               </span>
@@ -205,13 +304,13 @@ export function OverviewView({ metrics, onJumpToPipeline }: OverviewViewProps) {
           </div>
 
           <div className="panel-head" style={{ marginTop: 24, marginBottom: 8 }}>
-            <h3 className="panel-title">Disqualification breakdown</h3>
+            <h3 className="panel-title">Filtered by vertical rules</h3>
           </div>
           <div className="ledger-list">
             {Object.entries(metrics.disqualification_breakdown).map(([reason, cnt]) => (
               <div className="ledger-row" key={reason}>
-                <span className="mono" style={{ fontSize: 12, color: 'var(--ink-secondary)' }}>
-                  {reason}
+                <span style={{ fontSize: 12, color: 'var(--ink-secondary)' }}>
+                  {DISQUAL_LABELS[reason] ?? reason}
                 </span>
                 <span className="ledger-row-val">{cnt.toLocaleString()}</span>
               </div>
@@ -241,7 +340,7 @@ export function OverviewView({ metrics, onJumpToPipeline }: OverviewViewProps) {
           <div className="panel-head" style={{ marginBottom: 0 }}>
             <div>
               <h2 className="panel-title">Regional distribution</h2>
-              <p className="panel-sub">Canonicalized Philippine regions across both portals</p>
+              <p className="panel-sub">Philippine regions represented across PhilGEPS 1.5 and mPhilGEPS</p>
             </div>
           </div>
         </div>
@@ -250,9 +349,9 @@ export function OverviewView({ metrics, onJumpToPipeline }: OverviewViewProps) {
             <thead>
               <tr>
                 <th>Region</th>
-                <th className="num">Qualified bids</th>
-                <th className="num">Qualified budget (PHP)</th>
-                <th className="num">Share of pipeline</th>
+                <th className="num">Matching bids</th>
+                <th className="num">Budget (PHP)</th>
+                <th className="num">Share</th>
               </tr>
             </thead>
             <tbody>
