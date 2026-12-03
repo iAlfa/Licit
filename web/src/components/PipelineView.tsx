@@ -8,6 +8,7 @@ import {
   FileSpreadsheet,
   HelpCircle,
   RotateCcw,
+  Search,
   Send,
   ShieldAlert,
   ShieldCheck,
@@ -111,7 +112,6 @@ interface PipelineViewProps {
   onMarkBidsWebhookPushed: (keys: string[]) => void;
   slaFilter: SlaFilter;
   onSlaFilterChange: (tier: SlaFilter) => void;
-  globalSearch: string;
   selectedBid: QualifiedBid | null;
   onSelectBid: (bid: QualifiedBid) => void;
   deals: Record<string, DealWorkflowState>;
@@ -136,7 +136,6 @@ export function PipelineView({
   onMarkBidsWebhookPushed,
   slaFilter,
   onSlaFilterChange,
-  globalSearch,
   selectedBid,
   onSelectBid,
   deals,
@@ -147,6 +146,7 @@ export function PipelineView({
   const [stageFilter, setStageFilter] = useState<StageFilter>('HIDE_NOBID');
   const [minAbc, setMinAbc] = useState<number>(0);
   const [onlyBidReady, setOnlyBidReady] = useState<boolean>(false);
+  const [searchQuery, setSearchQuery] = useState<string>('');
   const [rulesOpen, setRulesOpen] = useState<boolean>(false);
   const [exportMenuOpen, setExportMenuOpen] = useState<boolean>(false);
   const [sheetsCopied, setSheetsCopied] = useState<boolean>(false);
@@ -160,7 +160,7 @@ export function PipelineView({
   const [bulkOwner, setBulkOwner] = useState('');
   const [activeColHelp, setActiveColHelp] = useState<PipelineColKey | null>(null);
   const exportMenuRef = useRef<HTMLDivElement>(null);
-  const deferredSearch = useDeferredValue(globalSearch);
+  const deferredSearch = useDeferredValue(searchQuery);
   const effectiveWebhookUrl = webhookDraftUrl ?? webhookUrl;
 
   useEffect(() => {
@@ -205,7 +205,7 @@ export function PipelineView({
   }, [bids]);
 
   const filteredBids = useMemo(() => {
-    const q = deferredSearch.trim().toLowerCase();
+    const tokens = deferredSearch.trim().toLowerCase().split(/\s+/).filter(Boolean);
     return bids.filter((b) => {
       if (slaFilter !== 'ALL' && b.sla_tier !== slaFilter) return false;
       if (regionFilter !== 'ALL' && b.region !== regionFilter) return false;
@@ -216,10 +216,11 @@ export function PipelineView({
       const dStage = deals[key]?.stage ?? 'New';
       if (stageFilter === 'HIDE_NOBID' && dStage === 'No-Bid') return false;
       if (stageFilter !== 'ALL' && stageFilter !== 'HIDE_NOBID' && dStage !== stageFilter) return false;
-      if (q) {
+      if (tokens.length > 0) {
+        const owner = deals[key]?.owner ?? '';
         const hay =
-          `${b.bid_reference_no} ${b.procuring_entity} ${b.notice_title} ${b.procurement_category} ${b.matched_keywords} ${b.region}`.toLowerCase();
-        if (!hay.includes(q)) return false;
+          `${b.bid_reference_no} ${b.solicitation_no} ${b.procuring_entity} ${b.notice_title} ${b.procurement_category} ${b.procurement_mode} ${b.matched_keywords} ${b.region} ${b.area_of_delivery} ${b.source_system} ${owner}`.toLowerCase();
+        if (!tokens.every((tok) => hay.includes(tok))) return false;
       }
       return true;
     });
@@ -592,6 +593,34 @@ export function PipelineView({
           </div>
 
           <div className="toolbar-group">
+            <div className="table-search-box">
+              <Search size={14} strokeWidth={1.6} className="table-search-icon" />
+              <input
+                id="pipeline-search-input"
+                type="text"
+                className="table-search-input"
+                placeholder="Search ref ID, agency, keyword..."
+                aria-label="Search pipeline bids"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+              />
+              {searchQuery ? (
+                <button
+                  id="pipeline-search-clear"
+                  type="button"
+                  className="table-search-clear"
+                  aria-label="Clear pipeline search"
+                  onClick={() => setSearchQuery('')}
+                >
+                  <X size={13} strokeWidth={1.6} />
+                </button>
+              ) : (
+                <kbd className="table-search-keycap" aria-hidden="true">
+                  /
+                </kbd>
+              )}
+            </div>
+
             <button
               id="toggle-rules-btn"
               type="button"

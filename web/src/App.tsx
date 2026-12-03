@@ -13,7 +13,6 @@ import {
   MoreHorizontal,
   PanelLeftClose,
   PanelLeftOpen,
-  Search,
   Sun,
   Upload,
   X,
@@ -104,7 +103,6 @@ export default function App() {
   const [enteredWorkspace, setEnteredWorkspace] = useState<boolean>(false);
   const [activeView, setActiveView] = useState<ActiveView>('overview');
   const [slaFilter, setSlaFilter] = useState<SlaFilter>('ALL');
-  const [globalSearch, setGlobalSearch] = useState<string>('');
   const [selectedBid, setSelectedBid] = useState<QualifiedBid | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [toolsMenuOpen, setToolsMenuOpen] = useState(false);
@@ -115,7 +113,6 @@ export default function App() {
   const [workspace, setWorkspace] = useState<WorkspaceStore>(() => loadWorkspaceStore());
   const workspaceRef = useRef<WorkspaceStore>(workspace);
 
-  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const restoreInputRef = useRef<HTMLInputElement | null>(null);
   const toolsMenuRef = useRef<HTMLDivElement | null>(null);
 
@@ -214,8 +211,12 @@ export default function App() {
       if (!enteredWorkspace || tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (e.key === '/') {
         e.preventDefault();
-        commitWorkspace((prev) => (prev.sidebarCollapsed ? { ...prev, sidebarCollapsed: false } : prev));
-        setTimeout(() => searchInputRef.current?.focus(), 0);
+        if (activeView === 'exceptions') {
+          document.getElementById('exceptions-search-input')?.focus();
+        } else {
+          if (activeView !== 'pipeline') setActiveView('pipeline');
+          setTimeout(() => document.getElementById('pipeline-search-input')?.focus(), 0);
+        }
       } else if (e.key === '[') {
         e.preventDefault();
         commitWorkspace((prev) => ({ ...prev, sidebarCollapsed: !prev.sidebarCollapsed }));
@@ -223,7 +224,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [enteredWorkspace]);
+  }, [enteredWorkspace, activeView]);
 
   const activeBundle = useMemo(() => {
     if (!sourceBundle) return null;
@@ -468,23 +469,6 @@ export default function App() {
           >
             <X size={16} strokeWidth={1.5} />
           </button>
-        </div>
-
-        <div className="sidebar-search">
-          <Search size={16} strokeWidth={1.5} className="sidebar-search-icon" />
-          <input
-            ref={searchInputRef}
-            id="sidebar-search"
-            type="search"
-            className="sidebar-search-input"
-            placeholder="Search"
-            aria-label="Search bids and exceptions"
-            value={globalSearch}
-            onChange={(e) => setGlobalSearch(e.target.value)}
-          />
-          <kbd className="keycap" aria-hidden="true">
-            /
-          </kbd>
         </div>
 
         <div className="sidebar-section-label">Workspace</div>
@@ -826,7 +810,6 @@ export default function App() {
                   onMarkBidsWebhookPushed={handleMarkBidsWebhookPushed}
                   slaFilter={slaFilter}
                   onSlaFilterChange={setSlaFilter}
-                  globalSearch={globalSearch}
                   selectedBid={selectedBid}
                   onSelectBid={setSelectedBid}
                   deals={workspace.deals}
@@ -853,7 +836,6 @@ export default function App() {
                   allExceptions={activeBundle.all_exceptions}
                   totalExceptionsCount={activeBundle.exceptions_total_count}
                   isCustomUpload={activeBundle.is_custom_upload}
-                  globalSearch={globalSearch}
                 />
               </>
             ) : (

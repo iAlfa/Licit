@@ -1,5 +1,5 @@
 import { useDeferredValue, useMemo, useState } from 'react';
-import { Download, HelpCircle, X } from 'lucide-react';
+import { Download, HelpCircle, Search, X } from 'lucide-react';
 import type { ExceptionRecord, PipelineMetrics } from '../types';
 import { EXCEPTION_META } from '../lib/presets';
 import { triggerCsvDownload } from '../lib/philgepsEngine';
@@ -45,7 +45,6 @@ interface ExceptionsViewProps {
   allExceptions?: ExceptionRecord[];
   totalExceptionsCount: number;
   isCustomUpload?: boolean;
-  globalSearch: string;
 }
 
 export function ExceptionsView({
@@ -54,11 +53,11 @@ export function ExceptionsView({
   allExceptions,
   totalExceptionsCount,
   isCustomUpload,
-  globalSearch,
 }: ExceptionsViewProps) {
   const [selectedCode, setSelectedCode] = useState<string>('ALL');
+  const [searchQuery, setSearchQuery] = useState<string>('');
   const [activeColHelp, setActiveColHelp] = useState<ExceptionColKey | null>(null);
-  const deferredSearch = useDeferredValue(globalSearch);
+  const deferredSearch = useDeferredValue(searchQuery);
 
   const breakdownEntries = useMemo(
     () => Object.entries(metrics.exception_breakdown).sort((a, b) => b[1] - a[1]),
@@ -67,13 +66,13 @@ export function ExceptionsView({
   const maxCount = Math.max(...breakdownEntries.map(([, c]) => c), 1);
 
   const filteredPreview = useMemo(() => {
-    const q = deferredSearch.trim().toLowerCase();
+    const tokens = deferredSearch.trim().toLowerCase().split(/\s+/).filter(Boolean);
     return exceptionsPreview.filter((e) => {
       if (selectedCode !== 'ALL' && e.exception_code !== selectedCode) return false;
-      if (q) {
+      if (tokens.length > 0) {
         const hay =
-          `${e.bid_reference_no} ${e.exception_code} ${e.exception_reason} ${e.procuring_entity} ${e.notice_title} ${e.source_file}`.toLowerCase();
-        if (!hay.includes(q)) return false;
+          `${e.bid_reference_no} ${e.exception_code} ${e.exception_reason} ${e.procuring_entity} ${e.notice_title} ${e.source_system}`.toLowerCase();
+        if (!tokens.every((tok) => hay.includes(tok))) return false;
       }
       return true;
     });
@@ -180,9 +179,36 @@ export function ExceptionsView({
                 </option>
               ))}
             </select>
+            <div className="table-search-box">
+              <Search size={14} strokeWidth={1.6} className="table-search-icon" />
+              <input
+                id="exceptions-search-input"
+                type="text"
+                className="table-search-input"
+                placeholder="Search ref ID, agency, reason..."
+                aria-label="Search exception rows"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+              />
+              {searchQuery ? (
+                <button
+                  id="exceptions-search-clear"
+                  type="button"
+                  className="table-search-clear"
+                  aria-label="Clear exceptions search"
+                  onClick={() => setSearchQuery('')}
+                >
+                  <X size={13} strokeWidth={1.6} />
+                </button>
+              ) : (
+                <kbd className="table-search-keycap" aria-hidden="true">
+                  /
+                </kbd>
+              )}
+            </div>
           </div>
           <span className="cell-meta" style={{ marginTop: 0 }}>
-            Use sidebar Search to filter by ref ID, agency, or reason
+            Showing {filteredPreview.length} preview rows
           </span>
         </div>
 

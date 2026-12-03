@@ -255,7 +255,6 @@ a:focus-visible {
 
 .app-layout.sidebar-collapsed .brand-name,
 .app-layout.sidebar-collapsed .sidebar-section-label,
-.app-layout.sidebar-collapsed .sidebar-search,
 .app-layout.sidebar-collapsed .nav-row-label,
 .app-layout.sidebar-collapsed .nav-row-count,
 .app-layout.sidebar-collapsed .sidebar-menu-trigger-left > span,
@@ -317,67 +316,14 @@ a:focus-visible {
   color: var(--ink-primary);
 }
 
-/* Sidebar Search */
-.sidebar-search {
-  position: relative;
-  display: flex;
-  align-items: center;
-  margin-bottom: 4px;
-}
-
-.sidebar-search-icon {
-  position: absolute;
-  left: 12px;
-  color: var(--sb-ink-muted);
-  pointer-events: none;
-}
-
-.sidebar-search-input {
-  width: 100%;
-  height: 36px;
-  padding: 0 36px 0 36px;
-  border-radius: var(--radius-control);
-  border: 1px solid var(--sb-border);
-  background: var(--sb-input);
-  font-size: 13px;
-  color: var(--sb-ink);
-  transition: border-color 160ms var(--ease), background-color 160ms var(--ease);
-}
-
-.sidebar-search-input::placeholder {
-  color: var(--sb-ink-muted);
-}
-
-.sidebar-search-input:focus {
-  border-color: rgba(255, 255, 255, 0.35);
-  background: rgba(255, 255, 255, 0.12);
-}
-
-.keycap {
-  position: absolute;
-  right: 8px;
-  height: 20px;
-  min-width: 20px;
-  padding: 0 4px;
-  border-radius: 4px;
-  border: 1px solid var(--sb-border);
-  background: rgba(255, 255, 255, 0.08);
-  color: var(--sb-ink-muted);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  line-height: 18px;
-  text-align: center;
-  pointer-events: none;
-}
-
-/* Sidebar Sections: 24px above, 8px below */
+/* Sidebar Sections */
 .sidebar-section-label {
   font-size: 12px;
   font-weight: 500;
   line-height: 16px;
   color: var(--sb-ink-muted);
   padding: 0 8px;
-  margin-top: 24px;
+  margin-top: 16px;
   margin-bottom: 8px;
 }
 
@@ -1193,6 +1139,79 @@ a:focus-visible {
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+.table-search-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 230px;
+}
+
+.table-search-icon {
+  position: absolute;
+  left: 10px;
+  color: var(--ink-muted);
+  pointer-events: none;
+}
+
+.table-search-input {
+  width: 100%;
+  height: 36px;
+  padding: 0 30px 0 30px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--hairline-strong);
+  background: var(--bg-page);
+  color: var(--ink-primary);
+  font-size: 13px;
+  transition: border-color 140ms var(--ease), background-color 140ms var(--ease);
+}
+
+.table-search-input::placeholder {
+  color: var(--ink-muted);
+}
+
+.table-search-input:focus {
+  outline: none;
+  border-color: var(--accent-ink);
+  background: var(--bg-card);
+}
+
+.table-search-clear {
+  position: absolute;
+  right: 6px;
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  border: none;
+  background: transparent;
+  color: var(--ink-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.table-search-clear:hover {
+  background: var(--bg-raised);
+  color: var(--ink-primary);
+}
+
+.table-search-keycap {
+  position: absolute;
+  right: 8px;
+  height: 20px;
+  min-width: 20px;
+  padding: 0 4px;
+  border-radius: 4px;
+  border: 1px solid var(--hairline);
+  background: var(--bg-card);
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 18px;
+  text-align: center;
+  pointer-events: none;
 }
 
 .seg-group {
@@ -2370,9 +2389,6 @@ table.docket-table tbody tr.row-nobid {
   .app-layout.sidebar-collapsed .sidebar.mobile-open .theme-btn span {
     display: initial;
   }
-  .app-layout.sidebar-collapsed .sidebar.mobile-open .sidebar-search {
-    display: flex;
-  }
   .app-layout.sidebar-collapsed .sidebar.mobile-open .nav-row {
     justify-content: flex-start;
     padding: 0 12px;
@@ -2418,6 +2434,9 @@ table.docket-table tbody tr.row-nobid {
   .eligibility-grid,
   .handoff-row {
     grid-template-columns: 1fr;
+  }
+  .table-search-box {
+    width: 100%;
   }
   .page-header-actions {
     align-items: flex-start;
