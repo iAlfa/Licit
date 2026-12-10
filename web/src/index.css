@@ -163,18 +163,15 @@ a:focus-visible {
   min-height: 100dvh;
   display: grid;
   grid-template-columns: 248px minmax(0, 1fr);
-  transition: grid-template-columns 200ms var(--ease);
 }
 
 .app-layout.workspace-entering {
-  animation: workspaceDepthEnter 480ms var(--ease) both;
-  will-change: opacity, transform;
+  animation: workspaceDepthEnter 240ms var(--ease) both;
 }
 
 @keyframes workspaceDepthEnter {
   from {
     opacity: 0;
-    transform: scale(0.985);
   }
   to {
     opacity: 1;
@@ -202,7 +199,7 @@ a:focus-visible {
   z-index: 30;
   overflow-y: auto;
   color: var(--sb-ink);
-  transition: background-color 220ms var(--ease), border-color 220ms var(--ease), padding 180ms var(--ease);
+  transition: background-color 220ms var(--ease), border-color 220ms var(--ease);
 }
 
 .app-layout.sidebar-collapsed .sidebar {
@@ -489,12 +486,13 @@ a:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  transform-origin: bottom center;
   animation: fadeRise 180ms var(--ease) both;
 }
 
 .sidebar-dropdown-hint {
   padding: 6px 8px 4px;
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.35;
   color: var(--ink-muted);
 }
@@ -974,6 +972,7 @@ a:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  transform-origin: top right;
   animation: fadeRise 140ms var(--ease) both;
 }
 
@@ -1131,8 +1130,11 @@ a:focus-visible {
   color: var(--ink-muted);
 }
 
-.table-search-input:focus {
+.table-search-input:focus:not(:focus-visible) {
   outline: none;
+}
+
+.table-search-input:focus {
   border-color: var(--accent-ink);
   background: var(--bg-card);
 }
@@ -1168,7 +1170,7 @@ a:focus-visible {
   background: var(--bg-card);
   color: var(--ink-muted);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 18px;
   text-align: center;
   pointer-events: none;
@@ -1282,7 +1284,6 @@ table.docket-table th.num {
 .th-help-btn.active {
   color: var(--ink-primary);
   border-bottom-color: var(--accent-ink);
-  outline: none;
 }
 
 .th-help-btn svg {
@@ -1405,7 +1406,7 @@ table.docket-table tbody tr.row-nobid {
   display: inline-block;
   margin-top: 4px;
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12px;
   padding: 2px 6px;
   border-radius: 4px;
 }
@@ -1524,6 +1525,7 @@ table.docket-table tbody tr.row-nobid {
   align-items: center;
   gap: 12px;
   flex-wrap: wrap;
+  transform-origin: bottom center;
   animation: fadeRise 180ms var(--ease) both;
 }
 
@@ -1593,7 +1595,6 @@ table.docket-table tbody tr.row-nobid {
 .chart-fill {
   height: 100%;
   border-radius: 3px;
-  transition: width 320ms var(--ease);
 }
 
 .ledger-list {
@@ -1747,7 +1748,7 @@ table.docket-table tbody tr.row-nobid {
 .schema-missing-detail {
   margin-top: 2px;
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .source-files-details {
@@ -1772,7 +1773,7 @@ table.docket-table tbody tr.row-nobid {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--ink-muted);
 }
 
@@ -1828,8 +1829,8 @@ table.docket-table tbody tr.row-nobid {
   position: fixed;
   inset: 0;
   background: var(--backdrop);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
   z-index: 50;
   display: flex;
   justify-content: flex-end;
@@ -1849,11 +1850,11 @@ table.docket-table tbody tr.row-nobid {
   box-shadow: var(--shadow-float);
   display: flex;
   flex-direction: column;
-  animation: slideLeft 300ms var(--ease) both;
+  animation: slideLeft 240ms var(--ease) both;
 }
 
 @keyframes slideLeft {
-  from { transform: translateX(24px); opacity: 0; }
+  from { transform: translateX(100%); }
   to { transform: translateX(0); opacity: 1; }
 }
 
@@ -2051,7 +2052,6 @@ table.docket-table tbody tr.row-nobid {
 @keyframes welcomeDepthEnter {
   from {
     opacity: 0;
-    transform: scale(0.985);
   }
   to {
     opacity: 1;
@@ -2355,7 +2355,7 @@ table.docket-table tbody tr.row-nobid {
 .vertical-urgency-summary {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--ink-muted);
   white-space: nowrap;
 }
@@ -2537,7 +2537,7 @@ table.specimen-table {
 table.specimen-table th {
   padding: 10px 8px 8px 4px;
   text-align: left;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
   color: var(--ink-muted);
   border-bottom: 1px solid var(--hairline-strong);
@@ -2615,7 +2615,7 @@ table.specimen-table tbody tr:last-child td {
   margin-top: 2px;
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--ink-primary);
 }
 
@@ -2623,7 +2623,7 @@ table.specimen-table tbody tr:last-child td {
   margin-top: 2px;
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--ink-muted);
 }
 
@@ -2675,7 +2675,7 @@ table.specimen-table tbody tr:last-child td {
   flex-wrap: wrap;
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--ink-muted);
 }
 
@@ -2995,3 +2995,101 @@ table.specimen-table tbody tr:last-child td {
 }
 
 
+
+/* =========================================================================
+   Audit fixes: skip link, overscroll, safe areas, dark selects, row feedback
+   ========================================================================= */
+.skip-link {
+  position: absolute;
+  left: 8px;
+  top: -48px;
+  z-index: 100;
+  padding: 8px 14px;
+  border-radius: var(--radius-control);
+  background: var(--accent-ink);
+  color: #fff;
+  text-decoration: none;
+}
+.skip-link:focus-visible {
+  top: 8px;
+}
+html {
+  scroll-padding-top: 16px;
+}
+.drawer,
+.drawer-backdrop,
+.sidebar-dropdown,
+.export-dropdown {
+  overscroll-behavior: contain;
+}
+@media (pointer: fine) {
+  html {
+    overscroll-behavior: none;
+  }
+}
+select {
+  background-color: var(--bg-card);
+  color: var(--ink-primary);
+}
+select option {
+  background-color: var(--bg-card);
+  color: var(--ink-primary);
+}
+.drawer {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.sidebar {
+  padding-left: max(16px, env(safe-area-inset-left));
+}
+tr.clickable {
+  transition: background-color 140ms var(--ease);
+}
+tr.clickable:active {
+  background: var(--bg-raised);
+}
+.kpi-figure,
+.chart-row-val {
+  font-variant-numeric: tabular-nums;
+}
+.btn:active,
+.nav-row:active {
+  transform: scale(0.97);
+}
+@media (prefers-reduced-motion: reduce) {
+  .drawer,
+  .sidebar-dropdown,
+  .export-dropdown {
+    animation: fadeIn 120ms linear both !important;
+  }
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+  }
+}
+
+.drawer-backdrop.closing {
+  animation: fadeOut 180ms var(--ease) both;
+  pointer-events: none;
+}
+.drawer.closing {
+  animation: slideRight 180ms var(--ease) both;
+}
+@keyframes fadeOut {
+  to { opacity: 0; }
+}
+@keyframes slideRight {
+  to { transform: translateX(100%); }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .drawer-backdrop {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .drawer.closing,
+  .drawer-backdrop.closing {
+    animation: fadeOut 120ms linear both !important;
+  }
+}

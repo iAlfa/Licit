@@ -88,8 +88,10 @@ function isDefaultRules(rules: LiveRulesConfig): boolean {
   );
 }
 
+const PHP_FORMAT = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP', maximumFractionDigits: 0 });
+
 function formatWholePhp(amount: number): string {
-  return `₱${Math.round(amount).toLocaleString('en-PH')}`;
+  return PHP_FORMAT.format(Math.round(amount));
 }
 
 export default function App() {
@@ -387,7 +389,14 @@ export default function App() {
   };
 
   const handleResetDemo = () => {
-    if (demoBundle) {
+    if (!demoBundle) return;
+    if (
+      sourceBundle !== demoBundle &&
+      !window.confirm('Discard your uploaded data and return to the demo dataset? This cannot be undone.')
+    ) {
+      return;
+    }
+    {
       setSourceBundle(demoBundle);
       setRules(DEFAULT_RULES);
       setSelectedBid(null);
@@ -430,6 +439,7 @@ export default function App() {
           welcomeTransition === 'leaving' ? 'workspace-entering' : ''
         }`.trim()}
       >
+        <a className="skip-link" href="#main-content">Skip to main content</a>
         <div
           className={`sidebar-backdrop ${mobileMenuOpen ? 'visible' : ''}`}
           aria-hidden="true"
@@ -520,7 +530,7 @@ export default function App() {
           <button
             id="tab-exceptions"
             type="button"
-            title={`Filtered out (${metrics.quarantined_rows.toLocaleString()} closed or invalid rows)`}
+            title={`Filtered out (${metrics.quarantined_rows.toLocaleString('en-PH')} closed or invalid rows)`}
             className={`nav-row ${activeView === 'exceptions' ? 'active' : ''}`}
             onClick={() => navigate('exceptions')}
           >
@@ -676,7 +686,7 @@ export default function App() {
           </div>
         </header>
 
-        <main className="content-wrap">
+        <main id="main-content" tabIndex={-1} className="content-wrap">
           {storageWarning ? (
             <div
               id="storage-warning-banner"
@@ -804,8 +814,8 @@ export default function App() {
                       Filtered &amp; disqualified rows
                     </h1>
                     <p className="page-subtitle">
-                      {metrics.quarantined_rows.toLocaleString()} closed, award-only, or malformed
-                      lines dropped from {metrics.raw_rows_ingested.toLocaleString()} raw rows
+                      {metrics.quarantined_rows.toLocaleString('en-PH')} closed, award-only, or malformed
+                      lines dropped from {metrics.raw_rows_ingested.toLocaleString('en-PH')} raw rows
                     </p>
                   </div>
                   <div className="source-meta">Cutoff {metrics.as_of_datetime_pht}</div>

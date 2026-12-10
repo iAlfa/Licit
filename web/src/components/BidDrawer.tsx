@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Calendar, Check, Copy, FileSpreadsheet, Printer, ShieldAlert, Table2, X } from 'lucide-react';
 import type {
   DealChecklist,
@@ -57,17 +57,52 @@ export function BidDrawer({
   onUpdateDeal,
   onClose,
 }: BidDrawerProps) {
+  const drawerRef = useRef<HTMLElement>(null);
+  const [closing, setClosing] = useState(false);
+  const closeTimer = useRef<number | undefined>(undefined);
+  const requestClose = useCallback(() => {
+    if (closeTimer.current !== undefined) return;
+    setClosing(true);
+    closeTimer.current = window.setTimeout(() => {
+      closeTimer.current = undefined;
+      setClosing(false);
+      onClose();
+    }, 180);
+  }, [onClose]);
+  useEffect(() => () => window.clearTimeout(closeTimer.current), []);
   const [copiedBrief, setCopiedBrief] = useState(false);
   const [copiedSheets, setCopiedSheets] = useState(false);
 
   useEffect(() => {
     if (!bid) return;
+    const previouslyFocused = document.activeElement as HTMLElement | null;
+    drawerRef.current?.focus();
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        requestClose();
+        return;
+      }
+      if (e.key !== 'Tab' || !drawerRef.current) return;
+      const focusable = drawerRef.current.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      );
+      if (focusable.length === 0) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [bid, onClose]);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      previouslyFocused?.focus?.();
+    };
+  }, [bid, requestClose]);
 
   if (!bid) return null;
 
@@ -115,13 +150,13 @@ export function BidDrawer({
 
   return (
     <div
-      className="drawer-backdrop"
+      className={`drawer-backdrop${closing ? ' closing' : ''}`}
       role="dialog"
       aria-modal="true"
       aria-labelledby="drawer-bid-title"
-      onClick={onClose}
+      onClick={requestClose}
     >
-      <aside className="drawer" onClick={(e) => e.stopPropagation()}>
+      <aside className={`drawer${closing ? ' closing' : ''}`} ref={drawerRef} tabIndex={-1} onClick={(e) => e.stopPropagation()}>
         <div className="drawer-head">
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -140,7 +175,7 @@ export function BidDrawer({
                   </span>
                 );
               })()}
-              <span className="ref-code">#{bid.bid_reference_no}</span>
+              <span className="ref-code" translate="no">#{bid.bid_reference_no}</span>
               <span className="cell-meta" style={{ marginTop: 0 }}>
                 {bid.source_system}
               </span>
@@ -177,7 +212,7 @@ export function BidDrawer({
           <button
             type="button"
             className="btn btn-quiet"
-            onClick={onClose}
+            onClick={requestClose}
             aria-label="Close bid details"
           >
             <X size={16} strokeWidth={1.5} />

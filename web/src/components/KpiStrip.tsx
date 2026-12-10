@@ -28,7 +28,7 @@ export function KpiStrip({ metrics, imminentCount = 0 }: KpiStripProps) {
     <section className="kpi-strip" aria-label="Pipeline summary figures">
       <div className="kpi-cell">
         <div className="kpi-label">Due &le;3 days</div>
-        <div className={`kpi-figure ${dueClass}`}>{criticalCount.toLocaleString()}</div>
+        <div className={`kpi-figure ${dueClass}`}>{criticalCount.toLocaleString('en-PH')}</div>
         <div className="kpi-delta">
           {imminentCount > 0 ? (
             <>
@@ -44,10 +44,10 @@ export function KpiStrip({ metrics, imminentCount = 0 }: KpiStripProps) {
 
       <div className="kpi-cell">
         <div className="kpi-label">Matching tenders</div>
-        <div className="kpi-figure">{metrics.qualified_tenders.toLocaleString()}</div>
+        <div className="kpi-figure">{metrics.qualified_tenders.toLocaleString('en-PH')}</div>
         <div className="kpi-delta">
           <span className="kpi-delta-strong">{metrics.qualification_rate_pct.toFixed(1)}%</span> of{' '}
-          {metrics.unique_open_tenders.toLocaleString()} open bids
+          {metrics.unique_open_tenders.toLocaleString('en-PH')} open bids
         </div>
       </div>
 
@@ -62,11 +62,11 @@ export function KpiStrip({ metrics, imminentCount = 0 }: KpiStripProps) {
       <div className="kpi-cell">
         <div className="kpi-label">Filtered out</div>
         <div className="kpi-figure kpi-figure-muted">
-          {metrics.quarantined_rows.toLocaleString()}
+          {metrics.quarantined_rows.toLocaleString('en-PH')}
         </div>
         <div className="kpi-delta">
           <span className="kpi-delta-strong">{filteredPct}%</span> closed or invalid of{' '}
-          {metrics.raw_rows_ingested.toLocaleString()} lines
+          {metrics.raw_rows_ingested.toLocaleString('en-PH')} lines
         </div>
       </div>
     </section>

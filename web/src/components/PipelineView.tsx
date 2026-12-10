@@ -123,8 +123,10 @@ interface PipelineViewProps {
   onBulkUpdateDeals: (keys: string[], patch: Partial<DealWorkflowState>) => void;
 }
 
+const PHP_FORMAT = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP', maximumFractionDigits: 0 });
+
 function formatWholePhp(amount: number): string {
-  return `₱${Math.round(amount).toLocaleString('en-PH')}`;
+  return PHP_FORMAT.format(Math.round(amount));
 }
 
 export function PipelineView({
@@ -343,7 +345,7 @@ export function PipelineView({
               <h2 className="panel-title">Company eligibility &amp; qualification rules</h2>
               <p className="panel-sub">
                 {hasOpenTenders
-                  ? `Retargets all ${metrics.unique_open_tenders.toLocaleString()} validated open tenders and checks RA 9184 document validity`
+                  ? `Retargets all ${metrics.unique_open_tenders.toLocaleString('en-PH')} validated open tenders and checks RA 9184 document validity`
                   : 'Checks RA 9184 document expiry against each tender closing deadline'}
               </p>
             </div>
@@ -386,6 +388,8 @@ export function PipelineView({
                 <input
                   id="live-min-abc"
                   type="number"
+                  inputMode="numeric"
+                  autoComplete="off"
                   className="input mono"
                   step={50000}
                   min={0}
@@ -401,6 +405,8 @@ export function PipelineView({
                 <input
                   id="live-max-abc"
                   type="number"
+                  inputMode="numeric"
+                  autoComplete="off"
                   className="input mono"
                   step={500000}
                   min={0}
@@ -416,6 +422,8 @@ export function PipelineView({
                 <input
                   id="live-buffer-days"
                   type="number"
+                  inputMode="numeric"
+                  autoComplete="off"
                   className="input mono"
                   min={0}
                   max={15}
@@ -434,6 +442,8 @@ export function PipelineView({
                 <input
                   id="live-slcc-input"
                   type="number"
+                  inputMode="numeric"
+                  autoComplete="off"
                   className="input mono"
                   placeholder="No ceiling"
                   step={500000}
@@ -604,7 +614,7 @@ export function PipelineView({
                 id="pipeline-search-input"
                 type="text"
                 className="table-search-input"
-                placeholder="Search ref ID, agency, keyword..."
+                placeholder="Search ref ID, agency, keyword…"
                 aria-label="Search pipeline bids"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
@@ -785,7 +795,7 @@ export function PipelineView({
                     }}
                   >
                     <Send size={15} strokeWidth={1.5} />
-                    <span>Push to Webhook...</span>
+                    <span>Push to Webhook…</span>
                   </button>
                 </div>
               ) : null}
@@ -827,8 +837,12 @@ export function PipelineView({
               <input
                 id="webhook-url-input"
                 type="url"
+                name="webhook-url"
+                autoComplete="off"
+                spellCheck={false}
+                inputMode="url"
                 className="input"
-                placeholder="https://hooks.slack.com/services/... or Make/Zapier HTTPS endpoint"
+                placeholder="https://hooks.slack.com/services/… or Make/Zapier HTTPS endpoint"
                 value={effectiveWebhookUrl}
                 onChange={(e) => setWebhookDraftUrl(e.target.value)}
               />
@@ -841,7 +855,7 @@ export function PipelineView({
                 <Send size={15} strokeWidth={1.5} />
                 <span>
                   {webhookBusy
-                    ? 'Sending...'
+                    ? 'Sending…'
                     : `Push ${webhookTargetBatch.length} bid${webhookTargetBatch.length === 1 ? '' : 's'}`}
                 </span>
               </button>
@@ -1116,7 +1130,7 @@ export function PipelineView({
               e.target.value = '';
             }}
           >
-            <option value="">Set stage...</option>
+            <option value="">Set stage…</option>
             {DEAL_STAGES.map((st) => (
               <option key={st} value={st}>
                 Mark {st}
@@ -1129,7 +1143,7 @@ export function PipelineView({
               type="text"
               className="input"
               style={{ height: 32, width: 112 }}
-              placeholder="Owner..."
+              placeholder="Owner…" autoComplete="off" spellCheck={false}
               value={bulkOwner}
               onChange={(e) => setBulkOwner(e.target.value)}
             />

@@ -133,7 +133,14 @@ export function OverviewView({
                     <tr
                       key={`${bid.source_system}::${bid.bid_reference_no}`}
                       className="clickable"
+                      tabIndex={0}
                       onClick={() => onSelectBid(bid)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          onSelectBid(bid);
+                        }
+                      }}
                     >
                       <td>
                         <span className={`countdown-chip countdown-${badgeTier}`}>
@@ -145,7 +152,7 @@ export function OverviewView({
                         </div>
                       </td>
                       <td>
-                        <span className="ref-code">#{bid.bid_reference_no}</span>
+                        <span className="ref-code" translate="no">#{bid.bid_reference_no}</span>
                         <div className="cell-meta">{bid.source_system}</div>
                       </td>
                       <td className="agency-col">
@@ -282,34 +289,34 @@ export function OverviewView({
           <div className="ledger-list">
             <div className="ledger-row">
               <span className="ledger-row-label">Raw CSV rows read</span>
-              <span className="ledger-row-val">{metrics.raw_rows_ingested.toLocaleString()}</span>
+              <span className="ledger-row-val">{metrics.raw_rows_ingested.toLocaleString('en-PH')}</span>
             </div>
             <div className="ledger-row">
               <span className="ledger-row-label">Published after cutoff date</span>
               <span className="ledger-row-val">
-                {metrics.future_published_excluded_rows.toLocaleString()}
+                {metrics.future_published_excluded_rows.toLocaleString('en-PH')}
               </span>
             </div>
             <div className="ledger-row">
               <span className="ledger-row-label">Filtered out (closed or invalid)</span>
-              <span className="ledger-row-val">{metrics.quarantined_rows.toLocaleString()}</span>
+              <span className="ledger-row-val">{metrics.quarantined_rows.toLocaleString('en-PH')}</span>
             </div>
             <div className="ledger-row">
               <span className="ledger-row-label">Open line-item rows</span>
-              <span className="ledger-row-val">{metrics.valid_line_item_rows.toLocaleString()}</span>
+              <span className="ledger-row-val">{metrics.valid_line_item_rows.toLocaleString('en-PH')}</span>
             </div>
             <div className="ledger-row">
               <span className="ledger-row-label">Multi-item lines rolled up</span>
-              <span className="ledger-row-val">{metrics.rolled_up_line_items.toLocaleString()}</span>
+              <span className="ledger-row-val">{metrics.rolled_up_line_items.toLocaleString('en-PH')}</span>
             </div>
             <div className="ledger-row">
               <span className="ledger-row-label">Unique open tenders</span>
-              <span className="ledger-row-val">{metrics.unique_open_tenders.toLocaleString()}</span>
+              <span className="ledger-row-val">{metrics.unique_open_tenders.toLocaleString('en-PH')}</span>
             </div>
             <div className="ledger-row">
               <span className="ledger-row-label">Matching your vertical</span>
               <span className="ledger-row-val" style={{ color: 'var(--accent-ink)' }}>
-                {metrics.qualified_tenders.toLocaleString()}
+                {metrics.qualified_tenders.toLocaleString('en-PH')}
               </span>
             </div>
           </div>
@@ -323,7 +330,7 @@ export function OverviewView({
                 <span style={{ fontSize: 12, color: 'var(--ink-secondary)' }}>
                   {DISQUAL_LABELS[reason] ?? reason}
                 </span>
-                <span className="ledger-row-val">{cnt.toLocaleString()}</span>
+                <span className="ledger-row-val">{cnt.toLocaleString('en-PH')}</span>
               </div>
             ))}
           </div>
@@ -374,7 +381,7 @@ export function OverviewView({
                 return (
                   <tr key={r.region}>
                     <td className="cell-main">{r.region}</td>
-                    <td className="num">{r.qualified_bids.toLocaleString()}</td>
+                    <td className="num">{r.qualified_bids.toLocaleString('en-PH')}</td>
                     <td className="num cell-main">{formatWholePhp(r.total_abc_php)}</td>
                     <td className="num" style={{ color: 'var(--ink-muted)' }}>
                       {share}%
@@ -746,8 +753,8 @@ export function UploadView({ isCustomUpload, onBundleProduced, onResetDemo }: Up
               <Play size={16} strokeWidth={1.5} />
               {isRunning
                 ? triageProgress
-                  ? `Processing file ${triageProgress.fileIndex}/${triageProgress.totalFiles} (${triageProgress.rowsProcessed.toLocaleString()} rows)`
-                  : 'Running triage...'
+                  ? `Processing file ${triageProgress.fileIndex}/${triageProgress.totalFiles} (${triageProgress.rowsProcessed.toLocaleString('en-PH')} rows)`
+                  : 'Running triage…'
                 : 'Run triage'}
             </button>
           </div>

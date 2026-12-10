@@ -96,7 +96,7 @@ export function ExceptionsView({
               onClick={() => triggerCsvDownload(allExceptions, 'exceptions_log.csv')}
             >
               <Download size={16} strokeWidth={1.5} />
-              Export filtered log ({totalExceptionsCount.toLocaleString()})
+              Export filtered log ({totalExceptionsCount.toLocaleString('en-PH')})
             </button>
           ) : (
             <a
@@ -106,7 +106,7 @@ export function ExceptionsView({
               className="btn btn-secondary"
             >
               <Download size={16} strokeWidth={1.5} />
-              Download filtered log ({totalExceptionsCount.toLocaleString()})
+              Download filtered log ({totalExceptionsCount.toLocaleString('en-PH')})
             </a>
           )}
         </div>
@@ -138,7 +138,7 @@ export function ExceptionsView({
                   <div className="cell-meta">{meta.risk.replace(/\.$/, '')}</div>
                 </div>
                 <div className="chart-row-val">
-                  {count.toLocaleString()}{' '}
+                  {count.toLocaleString('en-PH')}{' '}
                   <span style={{ color: 'var(--ink-muted)' }}>({share}%)</span>
                 </div>
                 <div className="chart-track">
@@ -171,11 +171,11 @@ export function ExceptionsView({
               onChange={(e) => setSelectedCode(e.target.value)}
             >
               <option value="ALL">
-                All exception codes ({totalExceptionsCount.toLocaleString()})
+                All exception codes ({totalExceptionsCount.toLocaleString('en-PH')})
               </option>
               {breakdownEntries.map(([code, cnt]) => (
                 <option key={code} value={code}>
-                  {code} ({cnt.toLocaleString()})
+                  {code} ({cnt.toLocaleString('en-PH')})
                 </option>
               ))}
             </select>
@@ -185,7 +185,7 @@ export function ExceptionsView({
                 id="exceptions-search-input"
                 type="text"
                 className="table-search-input"
-                placeholder="Search ref ID, agency, reason..."
+                placeholder="Search ref ID, agency, reason…"
                 aria-label="Search exception rows"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
@@ -269,10 +269,10 @@ export function ExceptionsView({
                     </td>
                     <td>
                       <div className="cell-main">{exc.source_system}</div>
-                      <div className="cell-meta mono">Row {exc.row_number.toLocaleString()}</div>
+                      <div className="cell-meta mono">Row {exc.row_number.toLocaleString('en-PH')}</div>
                     </td>
                     <td>
-                      <span className="ref-code">{exc.bid_reference_no || '(blank)'}</span>
+                      <span className="ref-code" translate="no">{exc.bid_reference_no || '(blank)'}</span>
                     </td>
                     <td style={{ maxWidth: 280 }}>
                       <div className="cell-main">{exc.procuring_entity || '(missing)'}</div>
@@ -297,7 +297,7 @@ export function ExceptionsView({
         <div className="table-foot">
           <span>
             Previewing <span className="mono">{Math.min(filteredPreview.length, 120)}</span> of{' '}
-            <span className="mono">{totalExceptionsCount.toLocaleString()}</span> filtered rows
+            <span className="mono">{totalExceptionsCount.toLocaleString('en-PH')}</span> filtered rows
           </span>
           <span>Full CSV audit trail available via exceptions_log.csv download</span>
         </div>
