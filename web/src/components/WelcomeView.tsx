@@ -152,7 +152,7 @@ export function WelcomeView({
             </svg>
           </span>
           <span className="brand-name">PhilGEPS Triage</span>
-          <span className="welcome-edition-note">
+          <span className="welcome-pill-badge">
             {bundle.is_custom_upload ? 'Uploaded CSV' : 'Q3 2026 sample'} &middot; As of {asOfLabel}
           </span>
         </div>
@@ -160,7 +160,7 @@ export function WelcomeView({
         <button
           id="welcome-theme-toggle"
           type="button"
-          className="btn btn-quiet btn-sm"
+          className="btn btn-quiet btn-sm btn-pill"
           aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
           onClick={() => onThemeChange(isDark ? 'light' : 'dark')}
         >
@@ -170,17 +170,39 @@ export function WelcomeView({
       </header>
 
       <main className="welcome-main">
+        <div className="welcome-hero">
+          <div className="welcome-eyebrow">
+            {bundle.is_custom_upload ? 'Uploaded CSV' : 'Q3 2026 sample'} &middot; As of {asOfLabel}
+          </div>
+          <h1 className="welcome-title">
+            <span className="welcome-title-strong">Active PhilGEPS tenders.</span>
+            <span className="welcome-title-muted"> Ranked by closing deadline, ready to triage.</span>
+          </h1>
+          <p className="welcome-sub">
+            Choose your sector to inspect open PhilGEPS 1.5 and mPhilGEPS contracts due next.
+          </p>
+          <div className="welcome-hero-actions">
+            <button
+              type="button"
+              className="btn-pill-dark"
+              onClick={() => handleChoose(activePreset.id)}
+            >
+              Open {activePreset.label} ({activeSummary?.metrics.qualified_tenders ?? 0})
+            </button>
+            <button
+              id="welcome-hero-upload-btn"
+              type="button"
+              className="btn-pill-outline"
+              onClick={onGoToUpload}
+            >
+              <Upload size={15} strokeWidth={1.5} aria-hidden="true" />
+              <span>Upload CSV</span>
+            </button>
+          </div>
+        </div>
+
         <div className="welcome-split">
           <div className="welcome-left">
-            <div className="welcome-intro">
-              <h1 className="welcome-title">
-                Active PhilGEPS tenders, ranked by closing deadline
-              </h1>
-              <p className="welcome-sub">
-                Choose your sector to inspect open PhilGEPS 1.5 and mPhilGEPS contracts due next.
-              </p>
-            </div>
-
             <section className="vertical-index" aria-label="Supplier verticals">
               {VERTICAL_PRESETS.map((preset) => {
                 const summary = presetSummaries.get(preset.id);
@@ -339,11 +361,13 @@ export function WelcomeView({
             </div>
           </div>
 
-          {/* Right column: Flat hairline tender gazette table */}
+          {/* Right column: Elevated report sheet */}
           <aside className="welcome-specimen" aria-label="Sample closing queue preview">
             <div className="specimen-head">
               <div>
-                <div className="specimen-kicker">{activePreset.label}</div>
+                <div className="specimen-breadcrumb">
+                  Triage / <span>{activePreset.label}</span>
+                </div>
                 <div className="specimen-sub">
                   Soonest closing contracts &middot; Cutoff {asOfLabel}
                 </div>
@@ -358,6 +382,31 @@ export function WelcomeView({
                 </button>
               ) : null}
             </div>
+
+            {activeSummary ? (
+              <div className="specimen-kpis">
+                <div className="specimen-kpi-card">
+                  <div className="specimen-kpi-label">Qualified pipeline</div>
+                  <div className="specimen-kpi-value mono">
+                    {formatCompactPhp(activeSummary.metrics.qualified_pipeline_abc_php)}
+                  </div>
+                  <div className="specimen-kpi-meta">
+                    <span className="mono">{activeSummary.metrics.qualified_tenders}</span> open tenders
+                  </div>
+                </div>
+                <div className="specimen-kpi-card">
+                  <div className="specimen-kpi-label">Urgency split</div>
+                  <div className="specimen-kpi-value mono">
+                    {activeSummary.imminentCount}{' '}
+                    <span className="specimen-kpi-unit">due &le;1d</span>
+                  </div>
+                  <div className="specimen-kpi-meta">
+                    <span className="mono">{activeSummary.soonCount}</span> in 2–3d &middot;{' '}
+                    <span className="mono">{activeSummary.laterCount}</span> &gt;3d
+                  </div>
+                </div>
+              </div>
+            ) : null}
 
             <div className="specimen-table-wrap">
               <table className="specimen-table">
@@ -413,6 +462,27 @@ export function WelcomeView({
               <span>* 5:00 PM PHT assumed</span>
             </div>
           </aside>
+        </div>
+
+        <div className="welcome-action-bar">
+          <div className="action-bar-copy">
+            <span className="action-bar-muted">LESS MANUAL TRIAGE</span>
+            <span className="action-bar-chevrons" aria-hidden="true">
+              &rsaquo; &rsaquo; &rsaquo;
+            </span>
+            <span className="action-bar-strong">MORE BIDDING</span>
+          </div>
+          <div className="action-bar-right">
+            <span className="action-bar-meta">RA 9184 client-side engine</span>
+            <button
+              type="button"
+              className="btn-action-bar"
+              onClick={onGoToUpload}
+            >
+              <Upload size={14} strokeWidth={1.6} aria-hidden="true" />
+              <span>Upload CSV</span>
+            </button>
+          </div>
         </div>
       </main>
 
