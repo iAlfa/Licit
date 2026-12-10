@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronDown,
   ChevronUp,
@@ -55,6 +55,19 @@ export function WelcomeView({
     initialSlccPhp ? String(initialSlccPhp) : ''
   );
   const [previewPresetId, setPreviewPresetId] = useState<string>(VERTICAL_PRESETS[0].id);
+
+  // Hover-intent: wait briefly before swapping the preview so fast pointer sweeps don't thrash it.
+  const hoverTimer = useRef<number | null>(null);
+  const previewOnHover = (id: string) => {
+    if (hoverTimer.current !== null) window.clearTimeout(hoverTimer.current);
+    hoverTimer.current = window.setTimeout(() => setPreviewPresetId(id), 90);
+  };
+  useEffect(
+    () => () => {
+      if (hoverTimer.current !== null) window.clearTimeout(hoverTimer.current);
+    },
+    []
+  );
 
   const isDark =
     theme === 'dark' ||
@@ -217,8 +230,11 @@ export function WelcomeView({
                     type="button"
                     className={`vertical-row ${isSelected ? 'previewing' : ''}`}
                     aria-pressed={isSelected}
-                    onMouseEnter={() => setPreviewPresetId(preset.id)}
-                    onFocus={() => setPreviewPresetId(preset.id)}
+                    onMouseEnter={() => previewOnHover(preset.id)}
+                    onFocus={() => {
+                      if (hoverTimer.current !== null) window.clearTimeout(hoverTimer.current);
+                      setPreviewPresetId(preset.id);
+                    }}
                     onClick={() => handleChoose(preset.id)}
                   >
                     <div className="vertical-row-head">

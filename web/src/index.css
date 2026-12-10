@@ -2516,7 +2516,12 @@ table.docket-table tbody tr.row-nobid {
 table.specimen-table {
   width: 100%;
   border-collapse: collapse;
+  table-layout: fixed;
   font-size: 13px;
+}
+
+table.specimen-table tbody tr {
+  height: 65px;
 }
 
 table.specimen-table th {
@@ -2538,6 +2543,7 @@ table.specimen-table td {
   padding: 12px 10px 12px 4px;
   border-bottom: 1px solid var(--hairline);
   vertical-align: top;
+  overflow: hidden;
 }
 
 table.specimen-table tbody tr {
@@ -2561,11 +2567,9 @@ table.specimen-table tbody tr:last-child td {
 @keyframes specimenSwap {
   from {
     opacity: 0;
-    transform: translateY(3px);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
   }
 }
 
@@ -2613,10 +2617,13 @@ table.specimen-table tbody tr:last-child td {
 }
 
 .specimen-col-notice {
-  min-width: 180px;
+  min-width: 0;
 }
 
 .specimen-agency {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 13px;
   font-weight: 500;
   line-height: 18px;
@@ -2635,6 +2642,7 @@ table.specimen-table tbody tr:last-child td {
 }
 
 .specimen-col-budget {
+  width: 148px;
   padding-right: 4px !important;
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
@@ -3065,4 +3073,11 @@ tr.clickable:active {
   .drawer-backdrop.closing {
     animation: fadeOut 120ms linear both !important;
   }
+}
+table.specimen-table th:nth-child(1) {
+  width: 116px;
+}
+
+table.specimen-table th:nth-child(3) {
+  width: 148px;
 }
