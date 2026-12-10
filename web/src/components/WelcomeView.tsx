@@ -160,7 +160,7 @@ export function WelcomeView({
         <button
           id="welcome-theme-toggle"
           type="button"
-          className="btn btn-quiet btn-sm btn-pill"
+          className="btn btn-quiet btn-sm"
           aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
           onClick={() => onThemeChange(isDark ? 'light' : 'dark')}
         >
@@ -171,15 +171,12 @@ export function WelcomeView({
 
       <main className="welcome-main">
         <div className="welcome-hero">
-          <div className="welcome-eyebrow">
-            {bundle.is_custom_upload ? 'Uploaded CSV' : 'Q3 2026 sample'} &middot; As of {asOfLabel}
-          </div>
           <h1 className="welcome-title">
-            <span className="welcome-title-strong">Active PhilGEPS tenders.</span>
-            <span className="welcome-title-muted"> Ranked by closing deadline, ready to triage.</span>
+            <span className="welcome-title-strong">Open PhilGEPS tenders,</span>
+            <span className="welcome-title-muted"> ranked by closing deadline</span>
           </h1>
           <p className="welcome-sub">
-            Choose your sector to inspect open PhilGEPS 1.5 and mPhilGEPS contracts due next.
+            Pick a sector to see which PhilGEPS 1.5 and mPhilGEPS contracts close next.
           </p>
           <div className="welcome-hero-actions">
             <button
@@ -466,11 +463,8 @@ export function WelcomeView({
 
         <div className="welcome-action-bar">
           <div className="action-bar-copy">
-            <span className="action-bar-muted">LESS MANUAL TRIAGE</span>
-            <span className="action-bar-chevrons" aria-hidden="true">
-              &rsaquo; &rsaquo; &rsaquo;
-            </span>
-            <span className="action-bar-strong">MORE BIDDING</span>
+            <span className="action-bar-strong">Have your own export?</span>
+            <span className="action-bar-muted">Upload a PhilGEPS CSV to triage it here.</span>
           </div>
           <div className="action-bar-right">
             <span className="action-bar-meta">RA 9184 client-side engine</span>
