@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   formatClosingTimestamp,
+  formatCompactPhp,
   formatWholePhp,
   getUrgencyTone,
   smartCaseProcurementText,
@@ -56,4 +57,11 @@ test('formatWholePhp prints consistent whole-peso units', () => {
   assert.equal(formatWholePhp(1700000), '₱1,700,000');
   assert.equal(formatWholePhp(770000), '₱770,000');
   assert.equal(formatWholePhp(123045.62), '₱123,046');
+});
+
+test('formatCompactPhp abbreviates large peso totals cleanly', () => {
+  assert.equal(formatCompactPhp(1_250_000_000), '₱1.25B');
+  assert.equal(formatCompactPhp(327_200_000), '₱327.2M');
+  assert.equal(formatCompactPhp(85_400), '₱85K');
+  assert.equal(formatCompactPhp(950), '₱950');
 });

@@ -101,7 +101,7 @@
   --radius-control: 8px;
   --radius-card: 12px;
   --radius-panel: 14px;
-  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease: cubic-bezier(0.23, 1, 0.32, 1);
   --font-sans: 'DM Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-serif: 'Newsreader', Georgia, 'Times New Roman', serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -607,11 +607,12 @@ a:focus-visible {
   cursor: pointer;
   text-decoration: none;
   white-space: nowrap;
+  touch-action: manipulation;
   transition: background-color 140ms var(--ease), border-color 140ms var(--ease), color 140ms var(--ease), transform 120ms var(--ease);
 }
 
 .btn:active {
-  transform: scale(0.98);
+  transform: scale(0.97);
 }
 
 .btn:disabled {
@@ -2066,7 +2067,7 @@ table.docket-table tbody tr.row-nobid {
   max-width: 1180px;
   width: 100%;
   margin: 0 auto;
-  padding: 20px 32px;
+  padding: 24px 32px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -2082,6 +2083,7 @@ table.docket-table tbody tr.row-nobid {
 
 .welcome-edition-note {
   font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 12px;
   color: var(--ink-muted);
   padding-left: 10px;
@@ -2092,14 +2094,14 @@ table.docket-table tbody tr.row-nobid {
   max-width: 1180px;
   width: 100%;
   margin: auto;
-  padding: 24px 32px 48px;
+  padding: 32px 32px 56px;
   animation: fadeRise 320ms var(--ease) both;
 }
 
 .welcome-split {
   display: grid;
   grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
-  gap: 40px;
+  gap: 48px;
   align-items: start;
 }
 
@@ -2108,7 +2110,7 @@ table.docket-table tbody tr.row-nobid {
 }
 
 .welcome-intro {
-  margin-bottom: 24px;
+  margin-bottom: 28px;
 }
 
 .welcome-title {
@@ -2118,6 +2120,7 @@ table.docket-table tbody tr.row-nobid {
   line-height: 1.08;
   letter-spacing: -0.025em;
   color: var(--ink-primary);
+  text-wrap: balance;
 }
 
 .welcome-sub {
@@ -2125,6 +2128,7 @@ table.docket-table tbody tr.row-nobid {
   font-size: 15px;
   line-height: 22px;
   color: var(--ink-secondary);
+  text-wrap: pretty;
 }
 
 .vertical-index {
@@ -2136,26 +2140,41 @@ table.docket-table tbody tr.row-nobid {
 
 .vertical-row {
   width: 100%;
-  padding: 14px 16px;
+  padding: 16px;
   border: none;
   border-left: 3px solid transparent;
   border-bottom: 1px solid var(--hairline);
   background: transparent;
   text-align: left;
   cursor: pointer;
+  touch-action: manipulation;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  transition: background-color 140ms var(--ease), border-left-color 140ms var(--ease);
+  transition:
+    background-color 160ms var(--ease),
+    border-left-color 160ms var(--ease),
+    transform 140ms var(--ease);
 }
 
 .vertical-row:last-child {
   border-bottom: none;
 }
 
-.vertical-row:hover,
 .vertical-row:focus-visible {
   background: var(--bg-card);
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .vertical-row:hover {
+    background: var(--bg-card);
+  }
+}
+
+.vertical-row:active {
+  transform: scale(0.99);
 }
 
 .vertical-row.previewing {
@@ -2179,6 +2198,7 @@ table.docket-table tbody tr.row-nobid {
 
 .vertical-row-metrics {
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
   color: var(--ink-secondary);
   white-space: nowrap;
 }
@@ -2221,6 +2241,7 @@ table.docket-table tbody tr.row-nobid {
 
 .vertical-urgency-summary {
   font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 11px;
   color: var(--ink-muted);
   white-space: nowrap;
@@ -2234,30 +2255,6 @@ table.docket-table tbody tr.row-nobid {
 .urgency-soon {
   color: var(--sla-high);
   font-weight: 500;
-}
-
-.vertical-next-tender {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  min-width: 0;
-  font-size: 12px;
-  line-height: 16px;
-}
-
-.vertical-next-time {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--ink-secondary);
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
-.vertical-next-agency {
-  color: var(--ink-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .welcome-options {
@@ -2279,6 +2276,12 @@ table.docket-table tbody tr.row-nobid {
   background: var(--bg-card);
   border: 1px solid var(--hairline-strong);
   box-shadow: var(--shadow-sm);
+  transition: opacity 180ms var(--ease), transform 180ms var(--ease);
+
+  @starting-style {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
 }
 
 .welcome-customize-grid {
@@ -2334,12 +2337,25 @@ table.docket-table tbody tr.row-nobid {
   font-weight: 500;
   color: var(--accent-ink);
   cursor: pointer;
+  touch-action: manipulation;
   white-space: nowrap;
-  transition: opacity 140ms var(--ease);
+  transition: opacity 150ms var(--ease), transform 140ms var(--ease);
 }
 
-.specimen-open-btn:hover {
-  text-decoration: underline;
+.specimen-open-btn:active {
+  transform: scale(0.97);
+}
+
+.specimen-open-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .specimen-open-btn:hover {
+    text-decoration: underline;
+  }
 }
 
 .specimen-table-wrap {
@@ -2374,13 +2390,38 @@ table.specimen-table td {
   vertical-align: top;
 }
 
+table.specimen-table tbody tr {
+  transition: background-color 150ms var(--ease);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  table.specimen-table tbody tr:hover {
+    background: var(--bg-card);
+  }
+}
+
 table.specimen-table tbody tr:last-child td {
   border-bottom: none;
 }
 
+.specimen-tbody-swap {
+  animation: specimenSwap 160ms var(--ease) both;
+}
+
+@keyframes specimenSwap {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 .specimen-col-close {
   white-space: nowrap;
-  width: 144px;
+  width: 116px;
 }
 
 .specimen-close-line {
@@ -2391,6 +2432,7 @@ table.specimen-table tbody tr:last-child td {
 
 .specimen-days {
   font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 12px;
   font-weight: 500;
   color: var(--ink-secondary);
@@ -2407,6 +2449,7 @@ table.specimen-table tbody tr:last-child td {
 .specimen-time {
   margin-top: 2px;
   font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 11px;
   color: var(--ink-primary);
 }
@@ -2414,6 +2457,7 @@ table.specimen-table tbody tr:last-child td {
 .specimen-ref-portal {
   margin-top: 2px;
   font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 11px;
   color: var(--ink-muted);
 }
@@ -2435,7 +2479,7 @@ table.specimen-table tbody tr:last-child td {
   line-height: 17px;
   color: var(--ink-secondary);
   display: -webkit-box;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 1;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
@@ -2450,6 +2494,11 @@ table.specimen-table tbody tr:last-child td {
   white-space: nowrap;
 }
 
+.specimen-col-budget .specimen-ref-portal {
+  font-weight: 400;
+  text-align: right;
+}
+
 .specimen-foot {
   padding: 10px 4px;
   border-top: 1px solid var(--hairline);
@@ -2459,6 +2508,7 @@ table.specimen-table tbody tr:last-child td {
   gap: 12px;
   flex-wrap: wrap;
   font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 11px;
   color: var(--ink-muted);
 }
@@ -2673,7 +2723,9 @@ table.specimen-table tbody tr:last-child td {
   .drawer-backdrop,
   .workspace-entering,
   .welcome-entering,
-  .welcome-leaving {
+  .welcome-leaving,
+  .welcome-main,
+  .specimen-tbody-swap {
     animation: none !important;
   }
   *,

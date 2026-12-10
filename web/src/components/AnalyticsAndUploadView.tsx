@@ -748,7 +748,7 @@ export function UploadView({ isCustomUpload, onBundleProduced, onResetDemo }: Up
                 ? triageProgress
                   ? `Processing file ${triageProgress.fileIndex}/${triageProgress.totalFiles} (${triageProgress.rowsProcessed.toLocaleString()} rows)`
                   : 'Running triage...'
-                : 'Run deterministic triage'}
+                : 'Run triage'}
             </button>
           </div>
         </div>

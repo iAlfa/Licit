@@ -549,12 +549,12 @@ export default function App() {
             id="theme-toggle-btn"
             type="button"
             className="sidebar-menu-trigger"
-            title={isDark ? 'Switch to light paper' : 'Switch to dark charcoal'}
+            title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
             onClick={() => handleThemeChange(isDark ? 'light' : 'dark')}
           >
             <span className="sidebar-menu-trigger-left">
               {isDark ? <Sun size={15} strokeWidth={1.5} /> : <Moon size={15} strokeWidth={1.5} />}
-              <span>{isDark ? 'Light paper' : 'Dark charcoal'}</span>
+              <span>{isDark ? 'Light mode' : 'Dark mode'}</span>
             </span>
           </button>
 

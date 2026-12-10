@@ -13,6 +13,7 @@ import { triageCompactOpenTenders } from '../lib/philgepsEngine';
 import {
   compareBidsByDeadline,
   formatClosingTimestamp,
+  formatCompactPhp,
   formatWholePhp,
   getUrgencyTone,
   smartCaseProcurementText,
@@ -160,11 +161,11 @@ export function WelcomeView({
           id="welcome-theme-toggle"
           type="button"
           className="btn btn-quiet btn-sm"
-          aria-label={isDark ? 'Switch to light paper theme' : 'Switch to dark charcoal theme'}
+          aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
           onClick={() => onThemeChange(isDark ? 'light' : 'dark')}
         >
-          {isDark ? <Sun size={15} strokeWidth={1.5} /> : <Moon size={15} strokeWidth={1.5} />}
-          <span>{isDark ? 'Light paper' : 'Dark charcoal'}</span>
+          {isDark ? <Sun size={15} strokeWidth={1.5} aria-hidden="true" /> : <Moon size={15} strokeWidth={1.5} aria-hidden="true" />}
+          <span>{isDark ? 'Light mode' : 'Dark mode'}</span>
         </button>
       </header>
 
@@ -188,7 +189,6 @@ export function WelcomeView({
                 const immPct = ((summary?.imminentCount ?? 0) / total) * 100;
                 const soonPct = ((summary?.soonCount ?? 0) / total) * 100;
                 const laterPct = ((summary?.laterCount ?? 0) / total) * 100;
-                const nextBid = summary?.previewBids[0];
                 const isSelected = preset.id === activePreset.id;
 
                 return (
@@ -197,6 +197,7 @@ export function WelcomeView({
                     id={`choose-vertical-${preset.id}`}
                     type="button"
                     className={`vertical-row ${isSelected ? 'previewing' : ''}`}
+                    aria-pressed={isSelected}
                     onMouseEnter={() => setPreviewPresetId(preset.id)}
                     onFocus={() => setPreviewPresetId(preset.id)}
                     onClick={() => handleChoose(preset.id)}
@@ -207,7 +208,7 @@ export function WelcomeView({
                         {m ? (
                           <>
                             <span className="mono">{m.qualified_tenders}</span> open &middot;{' '}
-                            <span className="mono">{formatWholePhp(m.qualified_pipeline_abc_php)}</span>
+                            <span className="mono">{formatCompactPhp(m.qualified_pipeline_abc_php)}</span>
                           </>
                         ) : null}
                       </span>
@@ -238,24 +239,11 @@ export function WelcomeView({
                         <span className="vertical-urgency-summary">
                           {summary.imminentCount > 0 ? (
                             <span className="urgency-imminent">{summary.imminentCount} due &le;1d</span>
-                          ) : null}
-                          {summary.imminentCount > 0 && summary.soonCount > 0 ? ' · ' : ''}
-                          {summary.soonCount > 0 ? (
+                          ) : summary.soonCount > 0 ? (
                             <span className="urgency-soon">{summary.soonCount} in 2–3d</span>
-                          ) : summary.imminentCount === 0 ? (
+                          ) : (
                             <span>{summary.laterCount} open &gt;3d</span>
-                          ) : null}
-                        </span>
-                      </div>
-                    ) : null}
-
-                    {nextBid ? (
-                      <div className="vertical-next-tender">
-                        <span className="vertical-next-time">
-                          Next: {formatClosingTimestamp(nextBid.closing_datetime_pht).short}
-                        </span>
-                        <span className="vertical-next-agency">
-                          {smartCaseProcurementText(nextBid.procuring_entity)}
+                          )}
                         </span>
                       </div>
                     ) : null}
@@ -270,14 +258,16 @@ export function WelcomeView({
                   id="welcome-customize-toggle"
                   type="button"
                   className="btn btn-quiet"
+                  aria-expanded={customizeOpen}
+                  aria-controls="welcome-customize-panel"
                   onClick={() => setCustomizeOpen((v) => !v)}
                 >
-                  <SlidersHorizontal size={15} strokeWidth={1.5} />
-                  <span>Set budget or SLCC bounds</span>
+                  <SlidersHorizontal size={15} strokeWidth={1.5} aria-hidden="true" />
+                  <span>Budget &amp; SLCC bounds</span>
                   {customizeOpen ? (
-                    <ChevronUp size={15} strokeWidth={1.5} />
+                    <ChevronUp size={15} strokeWidth={1.5} aria-hidden="true" />
                   ) : (
-                    <ChevronDown size={15} strokeWidth={1.5} />
+                    <ChevronDown size={15} strokeWidth={1.5} aria-hidden="true" />
                   )}
                 </button>
 
@@ -287,19 +277,21 @@ export function WelcomeView({
                   className="btn btn-secondary"
                   onClick={onGoToUpload}
                 >
-                  <Upload size={15} strokeWidth={1.5} />
+                  <Upload size={15} strokeWidth={1.5} aria-hidden="true" />
                   <span>Upload your own CSV</span>
                 </button>
               </div>
 
               {customizeOpen ? (
-                <div className="welcome-customize-panel">
+                <div id="welcome-customize-panel" className="welcome-customize-panel">
                   <div className="welcome-customize-grid">
                     <div className="field">
                       <label htmlFor="welcome-min-abc">Min budget (PHP)</label>
                       <input
                         id="welcome-min-abc"
                         type="number"
+                        inputMode="numeric"
+                        autoComplete="off"
                         className="input mono"
                         placeholder="Vertical default"
                         step={50000}
@@ -313,6 +305,8 @@ export function WelcomeView({
                       <input
                         id="welcome-max-abc"
                         type="number"
+                        inputMode="numeric"
+                        autoComplete="off"
                         className="input mono"
                         placeholder="Vertical default"
                         step={500000}
@@ -326,6 +320,8 @@ export function WelcomeView({
                       <input
                         id="welcome-slcc"
                         type="number"
+                        inputMode="numeric"
+                        autoComplete="off"
                         className="input mono"
                         placeholder="No ceiling"
                         step={500000}
@@ -372,7 +368,7 @@ export function WelcomeView({
                     <th className="num">Budget (ABC)</th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody key={activePreset.id} className="specimen-tbody-swap">
                   {(activeSummary?.previewBids ?? []).map((bid) => {
                     const closing = formatClosingTimestamp(bid.closing_datetime_pht);
                     const tone = getUrgencyTone(bid.business_days_remaining);
@@ -387,9 +383,6 @@ export function WelcomeView({
                             </span>
                           </div>
                           <div className="specimen-time">{closing.short}</div>
-                          <div className="specimen-ref-portal">
-                            #{bid.bid_reference_no} &middot; {bid.source_system}
-                          </div>
                         </td>
                         <td className="specimen-col-notice">
                           <div className="specimen-agency" title={bid.procuring_entity}>
@@ -400,7 +393,10 @@ export function WelcomeView({
                           </div>
                         </td>
                         <td className="specimen-col-budget num">
-                          {formatWholePhp(bid.abc_php)}
+                          <div className="specimen-budget-val">{formatWholePhp(bid.abc_php)}</div>
+                          <div className="specimen-ref-portal">
+                            #{bid.bid_reference_no} &middot; {bid.source_system}
+                          </div>
                         </td>
                       </tr>
                     );

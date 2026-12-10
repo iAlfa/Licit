@@ -169,6 +169,13 @@ export function formatWholePhp(amount: number): string {
   return `₱${Math.round(amount).toLocaleString('en-PH')}`;
 }
 
+export function formatCompactPhp(amount: number): string {
+  if (amount >= 1_000_000_000) return `₱${(amount / 1_000_000_000).toFixed(2)}B`;
+  if (amount >= 1_000_000) return `₱${(amount / 1_000_000).toFixed(1)}M`;
+  if (amount >= 1_000) return `₱${Math.round(amount / 1_000)}K`;
+  return formatWholePhp(amount);
+}
+
 /**
  * Formats '2026-07-17 09:00 PHT' or '2026-07-17 17:00 PHT (EOD assumed)'
  * cleanly as { short: 'Jul 17 · 9:00 AM', isoDate: '2026-07-17', isEodAssumed }.
