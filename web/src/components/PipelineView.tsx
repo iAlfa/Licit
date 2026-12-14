@@ -48,9 +48,9 @@ import {
   pushBidsToWebhook,
 } from '../lib/workflow';
 
-export type SlaFilter = 'ALL' | SlaTier;
+export type SlaFilter = 'ALL' | SlaTier | 'DUE_1D' | 'DUE_2_3D' | 'OVER_3D';
 export type StageFilter = 'ALL' | 'HIDE_NOBID' | DealStage;
-type PipelineColKey = 'rank' | 'window' | 'score' | 'refId' | 'entity' | 'notice' | 'stage' | 'budget';
+type PipelineColKey = 'rank' | 'window' | 'score' | 'entity' | 'notice' | 'stage' | 'budget';
 
 const PIPELINE_COL_HELP: Array<{
   key: PipelineColKey;
@@ -76,14 +76,9 @@ const PIPELINE_COL_HELP: Array<{
     help: '0–100 priority fit score: Budget sweet spot (35 pts) + Category & keyword match (35 pts) + SLA urgency (20 pts) + Priority region & preferred mode (10 pts). Click any row for exact points.',
   },
   {
-    key: 'refId',
-    label: 'Ref ID',
-    help: 'Official Bid Reference Number from PhilGEPS 1.5 or mPhilGEPS used to pull bid documents and deduplicate tenders.',
-  },
-  {
     key: 'entity',
     label: 'Procuring entity',
-    help: 'Issuing Philippine government agency, LGU, GOCC, or state university and its canonicalized region.',
+    help: 'Issuing Philippine government agency, LGU, GOCC, or state university, its canonicalized region, official Bid Reference Number, and PhilGEPS portal.',
   },
   {
     key: 'notice',
@@ -214,7 +209,17 @@ export function PipelineView({
   const filteredBids = useMemo(() => {
     const tokens = deferredSearch.trim().toLowerCase().split(/\s+/).filter(Boolean);
     return bids.filter((b) => {
-      if (slaFilter !== 'ALL' && b.sla_tier !== slaFilter) return false;
+      if (slaFilter === 'DUE_1D' && b.business_days_remaining > 1) return false;
+      if (slaFilter === 'DUE_2_3D' && (b.business_days_remaining < 2 || b.business_days_remaining > 3)) {
+        return false;
+      }
+      if (slaFilter === 'OVER_3D' && b.business_days_remaining <= 3) return false;
+      if (
+        (slaFilter === 'CRITICAL' || slaFilter === 'HIGH' || slaFilter === 'STANDARD') &&
+        b.sla_tier !== slaFilter
+      ) {
+        return false;
+      }
       if (regionFilter !== 'ALL' && b.region !== regionFilter) return false;
       if (systemFilter !== 'ALL' && b.source_system !== systemFilter) return false;
       if (minAbc > 0 && b.abc_php < minAbc) return false;
@@ -582,67 +587,171 @@ export function PipelineView({
 
       <section className="panel" aria-label="Qualified bid docket">
         <div className="toolbar">
-          <div className="seg-group" role="group" aria-label="Filter by SLA window">
-            {(
-              [
-                ['ALL', 'All', bids.length],
-                ['CRITICAL', 'Critical', metrics.sla_breakdown.CRITICAL],
-                ['HIGH', 'High', metrics.sla_breakdown.HIGH],
-                ['STANDARD', 'Standard', metrics.sla_breakdown.STANDARD],
-              ] as const
-            ).map(([tier, label, count]) => (
-              <button
-                key={tier}
-                id={`filter-sla-${tier.toLowerCase()}`}
-                type="button"
-                className={`seg-btn ${slaFilter === tier ? 'active' : ''}`}
-                onClick={() => onSlaFilterChange(tier)}
-              >
-                {tier !== 'ALL' ? <span className={`sla-dot dot-${tier.toLowerCase()}`} /> : null}
-                <span>{label}</span>
-                <span className="mono" style={{ color: 'var(--ink-muted)' }}>
-                  {count}
-                </span>
-              </button>
-            ))}
-          </div>
-
-          <div className="toolbar-group">
-            <div className="table-search-box">
-              <Search size={14} strokeWidth={1.6} className="table-search-icon" />
-              <input
-                id="pipeline-search-input"
-                type="text"
-                className="table-search-input"
-                placeholder="Search ref ID, agency, keyword…"
-                aria-label="Search pipeline bids"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-              />
-              {searchQuery ? (
+          <div className="toolbar-row-primary">
+            <div className="seg-group" role="group" aria-label="Filter by SLA window">
+              {(
+                [
+                  ['ALL', 'All', bids.length],
+                  ['CRITICAL', 'Critical', metrics.sla_breakdown.CRITICAL],
+                  ['HIGH', 'High', metrics.sla_breakdown.HIGH],
+                  ['STANDARD', 'Standard', metrics.sla_breakdown.STANDARD],
+                ] as const
+              ).map(([tier, label, count]) => (
                 <button
-                  id="pipeline-search-clear"
+                  key={tier}
+                  id={`filter-sla-${tier.toLowerCase()}`}
                   type="button"
-                  className="table-search-clear"
-                  aria-label="Clear pipeline search"
-                  onClick={() => setSearchQuery('')}
+                  className={`seg-btn ${slaFilter === tier ? 'active' : ''}`}
+                  onClick={() => onSlaFilterChange(tier)}
                 >
-                  <X size={13} strokeWidth={1.6} />
+                  {tier !== 'ALL' ? <span className={`sla-dot dot-${tier.toLowerCase()}`} /> : null}
+                  <span>{label}</span>
+                  <span className="mono" style={{ color: 'var(--ink-muted)' }}>
+                    {count}
+                  </span>
                 </button>
-              ) : (
-                <kbd className="table-search-keycap" aria-hidden="true">
-                  /
-                </kbd>
-              )}
+              ))}
+              {slaFilter === 'DUE_1D' || slaFilter === 'DUE_2_3D' || slaFilter === 'OVER_3D' ? (
+                <button
+                  type="button"
+                  className="seg-btn active"
+                  onClick={() => onSlaFilterChange('ALL')}
+                  title="Clear deadline sub-filter"
+                >
+                  <span>
+                    {slaFilter === 'DUE_1D'
+                      ? 'Due ≤ 1d'
+                      : slaFilter === 'DUE_2_3D'
+                        ? '2–3d'
+                        : '> 3d'}
+                  </span>
+                  <X size={12} strokeWidth={1.8} />
+                </button>
+              ) : null}
             </div>
 
+            <div className="toolbar-primary-right">
+              <div className="table-search-box">
+                <Search size={14} strokeWidth={1.6} className="table-search-icon" />
+                <input
+                  id="pipeline-search-input"
+                  type="text"
+                  className="table-search-input"
+                  placeholder="Search ref ID, agency, keyword…"
+                  aria-label="Search pipeline bids"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                />
+                {searchQuery ? (
+                  <button
+                    id="pipeline-search-clear"
+                    type="button"
+                    className="table-search-clear"
+                    aria-label="Clear pipeline search"
+                    onClick={() => setSearchQuery('')}
+                  >
+                    <X size={13} strokeWidth={1.6} />
+                  </button>
+                ) : (
+                  <kbd className="table-search-keycap" aria-hidden="true">
+                    /
+                  </kbd>
+                )}
+              </div>
+
+              <div className="export-dropdown-wrap" ref={exportMenuRef}>
+                <button
+                  id="export-sync-menu-btn"
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  aria-expanded={exportMenuOpen}
+                  aria-haspopup="menu"
+                  onClick={() => setExportMenuOpen((v) => !v)}
+                >
+                  <Download size={16} strokeWidth={1.5} />
+                  <span>{sheetsCopied ? 'Sheets TSV copied' : 'Sync & Export'}</span>
+                  <ChevronDown size={14} strokeWidth={1.5} />
+                </button>
+
+                {exportMenuOpen ? (
+                  <div id="export-sync-menu" className="export-dropdown" role="menu">
+                    <button
+                      id="export-filtered-csv"
+                      type="button"
+                      role="menuitem"
+                      className="export-dropdown-item"
+                      disabled={filteredBids.length === 0}
+                      onClick={() => {
+                        exportCrmReadyCsv(filteredBids, deals, 'philgeps_crm_pipeline.csv');
+                        setExportMenuOpen(false);
+                      }}
+                    >
+                      <Download size={15} strokeWidth={1.5} />
+                      <span>CRM CSV ({filteredBids.length})</span>
+                    </button>
+                    <button
+                      id="export-hubspot-csv"
+                      type="button"
+                      role="menuitem"
+                      className="export-dropdown-item"
+                      disabled={filteredBids.length === 0}
+                      onClick={() => {
+                        exportHubSpotDealsCsv(
+                          filteredBids,
+                          deals,
+                          eligibility,
+                          rules.maxSlccPhp,
+                          'philgeps_hubspot_deals.csv'
+                        );
+                        setExportMenuOpen(false);
+                      }}
+                    >
+                      <FileSpreadsheet size={15} strokeWidth={1.5} />
+                      <span>HubSpot / Pipedrive CSV</span>
+                    </button>
+                    <button
+                      id="copy-sheets-tsv-btn"
+                      type="button"
+                      role="menuitem"
+                      className="export-dropdown-item"
+                      disabled={filteredBids.length === 0}
+                      onClick={() => handleCopySheetsTsv(filteredBids)}
+                    >
+                      {sheetsCopied ? (
+                        <Check size={15} strokeWidth={1.5} style={{ color: 'var(--sla-standard)' }} />
+                      ) : (
+                        <Copy size={15} strokeWidth={1.5} />
+                      )}
+                      <span>Copy for Google Sheets</span>
+                    </button>
+                    <div className="sidebar-dropdown-divider" />
+                    <button
+                      id="open-webhook-panel-btn"
+                      type="button"
+                      role="menuitem"
+                      className="export-dropdown-item"
+                      onClick={() => {
+                        setWebhookOpen(true);
+                        setExportMenuOpen(false);
+                      }}
+                    >
+                      <Send size={15} strokeWidth={1.5} />
+                      <span>Push to Webhook…</span>
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+            </div>
+          </div>
+
+          <div className="toolbar-row-filters">
             <button
               id="toggle-rules-btn"
               type="button"
               className="btn btn-secondary btn-sm"
               onClick={() => setRulesOpen((v) => !v)}
             >
-              <SlidersHorizontal size={16} strokeWidth={1.5} />
+              <SlidersHorizontal size={15} strokeWidth={1.5} />
               {rulesOpen ? 'Hide rules' : 'Eligibility & rules'}
             </button>
 
@@ -654,7 +763,7 @@ export function PipelineView({
               title="Filter out tenders blocked by expired eligibility documents or 2× SLCC ceiling"
               onClick={() => setOnlyBidReady((v) => !v)}
             >
-              <ShieldCheck size={16} strokeWidth={1.5} />
+              <ShieldCheck size={15} strokeWidth={1.5} />
               Only bid-ready
             </button>
 
@@ -717,89 +826,6 @@ export function PipelineView({
               <option value="5000000">&ge; ₱5,000,000</option>
               <option value="10000000">&ge; ₱10,000,000</option>
             </select>
-
-            <div className="export-dropdown-wrap" ref={exportMenuRef}>
-              <button
-                id="export-sync-menu-btn"
-                type="button"
-                className="btn btn-secondary btn-sm"
-                aria-expanded={exportMenuOpen}
-                aria-haspopup="menu"
-                onClick={() => setExportMenuOpen((v) => !v)}
-              >
-                <Download size={16} strokeWidth={1.5} />
-                <span>{sheetsCopied ? 'Sheets TSV copied' : 'Sync & Export'}</span>
-                <ChevronDown size={14} strokeWidth={1.5} />
-              </button>
-
-              {exportMenuOpen ? (
-                <div id="export-sync-menu" className="export-dropdown" role="menu">
-                  <button
-                    id="export-filtered-csv"
-                    type="button"
-                    role="menuitem"
-                    className="export-dropdown-item"
-                    disabled={filteredBids.length === 0}
-                    onClick={() => {
-                      exportCrmReadyCsv(filteredBids, deals, 'philgeps_crm_pipeline.csv');
-                      setExportMenuOpen(false);
-                    }}
-                  >
-                    <Download size={15} strokeWidth={1.5} />
-                    <span>CRM CSV ({filteredBids.length})</span>
-                  </button>
-                  <button
-                    id="export-hubspot-csv"
-                    type="button"
-                    role="menuitem"
-                    className="export-dropdown-item"
-                    disabled={filteredBids.length === 0}
-                    onClick={() => {
-                      exportHubSpotDealsCsv(
-                        filteredBids,
-                        deals,
-                        eligibility,
-                        rules.maxSlccPhp,
-                        'philgeps_hubspot_deals.csv'
-                      );
-                      setExportMenuOpen(false);
-                    }}
-                  >
-                    <FileSpreadsheet size={15} strokeWidth={1.5} />
-                    <span>HubSpot / Pipedrive CSV</span>
-                  </button>
-                  <button
-                    id="copy-sheets-tsv-btn"
-                    type="button"
-                    role="menuitem"
-                    className="export-dropdown-item"
-                    disabled={filteredBids.length === 0}
-                    onClick={() => handleCopySheetsTsv(filteredBids)}
-                  >
-                    {sheetsCopied ? (
-                      <Check size={15} strokeWidth={1.5} style={{ color: 'var(--sla-standard)' }} />
-                    ) : (
-                      <Copy size={15} strokeWidth={1.5} />
-                    )}
-                    <span>Copy for Google Sheets</span>
-                  </button>
-                  <div className="sidebar-dropdown-divider" />
-                  <button
-                    id="open-webhook-panel-btn"
-                    type="button"
-                    role="menuitem"
-                    className="export-dropdown-item"
-                    onClick={() => {
-                      setWebhookOpen(true);
-                      setExportMenuOpen(false);
-                    }}
-                  >
-                    <Send size={15} strokeWidth={1.5} />
-                    <span>Push to Webhook…</span>
-                  </button>
-                </div>
-              ) : null}
-            </div>
           </div>
         </div>
 
@@ -1011,15 +1037,17 @@ export function PipelineView({
                         <div className="cell-main">{bid.lead_score}</div>
                         <div className="cell-meta">of 100</div>
                       </td>
-                      <td>
-                        <div className="ref-code">#{bid.bid_reference_no}</div>
-                        <div className="cell-meta">{bid.source_system}</div>
-                      </td>
                       <td className="agency-col">
                         <div className="cell-main agency-truncate" title={bid.procuring_entity}>
                           {smartCaseProcurementText(bid.procuring_entity)}
                         </div>
-                        <div className="cell-meta">{bid.region}</div>
+                        <div className="cell-meta entity-subline">
+                          <span className="ref-code" translate="no">#{bid.bid_reference_no}</span>
+                          <span aria-hidden="true">&middot;</span>
+                          <span>{bid.source_system}</span>
+                          <span aria-hidden="true">&middot;</span>
+                          <span>{bid.region}</span>
+                        </div>
                       </td>
                       <td>
                         <div className="title-clamp cell-main" title={bid.notice_title}>

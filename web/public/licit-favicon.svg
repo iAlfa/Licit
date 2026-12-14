@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" role="img" aria-label="Licit Favicon">
+  <title>Licit</title>
+  <rect width="64" height="64" rx="14" fill="#1E1B18"/>
+  <g transform="translate(8 8) scale(0.75)">
+    <path d="M4 12L14 22V50H42L52 60H4V12Z" fill="#584D3D"/>
+    <path d="M18 4L28 14V36H50L60 46H18V4Z" fill="#EB5E28"/>
+  </g>
+</svg>

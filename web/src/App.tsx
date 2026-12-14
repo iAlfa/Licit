@@ -7,11 +7,9 @@ import {
   FileSpreadsheet,
   ListFilter,
   Menu,
-  Moon,
   MoreHorizontal,
   PanelLeftClose,
   PanelLeftOpen,
-  Sun,
   Upload,
   X,
 } from 'lucide-react';
@@ -20,7 +18,6 @@ import type {
   EligibilityProfile,
   LiveRulesConfig,
   QualifiedBid,
-  ThemeMode,
   TriageBundle,
   WorkspaceStore,
 } from './types';
@@ -39,19 +36,18 @@ import {
   loadWorkspaceStore,
   saveWorkspaceStore,
 } from './lib/workflow';
-import { WelcomeView } from './components/WelcomeView';
 import { PipelineView, type SlaFilter } from './components/PipelineView';
 import { ExceptionsView } from './components/ExceptionsView';
-import { OverviewView, UploadView } from './components/AnalyticsAndUploadView';
+import { OverviewView } from './components/AnalyticsAndUploadView';
+import { UploadModal } from './components/UploadModal';
 import { BidDrawer } from './components/BidDrawer';
 
-type ActiveView = 'overview' | 'pipeline' | 'exceptions' | 'upload';
+type ActiveView = 'overview' | 'pipeline' | 'exceptions';
 
 const VIEW_LABELS: Record<ActiveView, string> = {
   overview: 'Overview',
   pipeline: 'Bid queue',
   exceptions: 'Filtered out',
-  upload: 'Upload CSV',
 };
 
 const DEFAULT_RULES: LiveRulesConfig = {
@@ -62,20 +58,6 @@ const DEFAULT_RULES: LiveRulesConfig = {
   maxSlccPhp: null,
   hideExceedsSlcc: false,
 };
-
-function formatDocketDateParts(asOfPht: string): { monthDay: string; year: string } {
-  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(asOfPht);
-  if (!m) return { monthDay: asOfPht, year: '' };
-  const months = [
-    'January', 'February', 'March', 'April', 'May', 'June',
-    'July', 'August', 'September', 'October', 'November', 'December',
-  ];
-  const monthName = months[Number(m[2]) - 1] ?? m[2];
-  return {
-    monthDay: `${monthName} ${Number(m[3])}`,
-    year: m[1],
-  };
-}
 
 function isDefaultRules(rules: LiveRulesConfig): boolean {
   return (
@@ -88,7 +70,11 @@ function isDefaultRules(rules: LiveRulesConfig): boolean {
   );
 }
 
-const PHP_FORMAT = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP', maximumFractionDigits: 0 });
+const PHP_FORMAT = new Intl.NumberFormat('en-PH', {
+  style: 'currency',
+  currency: 'PHP',
+  maximumFractionDigits: 0,
+});
 
 function formatWholePhp(amount: number): string {
   return PHP_FORMAT.format(Math.round(amount));
@@ -99,12 +85,10 @@ export default function App() {
   const [sourceBundle, setSourceBundle] = useState<TriageBundle | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  // First-time landing state: start at Welcome vertical selector before entering workspace
-  const [enteredWorkspace, setEnteredWorkspace] = useState<boolean>(false);
-  const [welcomeTransition, setWelcomeTransition] = useState<'idle' | 'entering' | 'leaving'>('idle');
   const [activeView, setActiveView] = useState<ActiveView>('overview');
   const [slaFilter, setSlaFilter] = useState<SlaFilter>('ALL');
   const [selectedBid, setSelectedBid] = useState<QualifiedBid | null>(null);
+  const [uploadModalOpen, setUploadModalOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [toolsMenuOpen, setToolsMenuOpen] = useState(false);
   const [backupError, setBackupError] = useState<string | null>(null);
@@ -116,13 +100,6 @@ export default function App() {
 
   const restoreInputRef = useRef<HTMLInputElement | null>(null);
   const toolsMenuRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    if (welcomeTransition === 'idle') return;
-    const ms = welcomeTransition === 'leaving' ? 480 : 420;
-    const id = window.setTimeout(() => setWelcomeTransition('idle'), ms);
-    return () => window.clearTimeout(id);
-  }, [welcomeTransition]);
 
   const commitWorkspace = (updater: (prev: WorkspaceStore) => WorkspaceStore) => {
     const next = updater(workspaceRef.current);
@@ -177,22 +154,6 @@ export default function App() {
   }, [mobileMenuOpen]);
 
   useEffect(() => {
-    const applyTheme = () => {
-      const dark =
-        workspace.theme === 'dark' ||
-        (workspace.theme === 'system' &&
-          window.matchMedia &&
-          window.matchMedia('(prefers-color-scheme: dark)').matches);
-      document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
-    };
-    applyTheme();
-    if (workspace.theme !== 'system' || !window.matchMedia) return;
-    const mq = window.matchMedia('(prefers-color-scheme: dark)');
-    mq.addEventListener('change', applyTheme);
-    return () => mq.removeEventListener('change', applyTheme);
-  }, [workspace.theme]);
-
-  useEffect(() => {
     let cancelled = false;
     fetch('/data/demo_bundle.json')
       .then((res) => {
@@ -216,7 +177,7 @@ export default function App() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = document.activeElement?.tagName;
-      if (!enteredWorkspace || tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (uploadModalOpen || tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (e.key === '/') {
         e.preventDefault();
         if (activeView === 'exceptions') {
@@ -232,7 +193,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [enteredWorkspace, activeView]);
+  }, [activeView, uploadModalOpen]);
 
   const activeBundle = useMemo(() => {
     if (!sourceBundle) return null;
@@ -244,58 +205,25 @@ export default function App() {
 
   if (loadError) {
     return (
-      <main className="content-wrap">
-        <div className="error-box">Could not load pipeline dataset: {loadError}</div>
-      </main>
+      <div className="app-shell">
+        <main className="workspace-canvas content-wrap">
+          <div className="error-box">Could not load pipeline dataset: {loadError}</div>
+        </main>
+      </div>
     );
   }
 
   if (!activeBundle) {
     return (
-      <main className="content-wrap">
-        <div className="empty-state">Loading PhilGEPS Q3 2026 procurement data</div>
-      </main>
-    );
-  }
-
-  const handleThemeChange = (theme: ThemeMode) => {
-    commitWorkspace((prev) => ({ ...prev, theme }));
-  };
-
-  const isDark =
-    workspace.theme === 'dark' ||
-    (workspace.theme === 'system' &&
-      typeof window !== 'undefined' &&
-      window.matchMedia &&
-      window.matchMedia('(prefers-color-scheme: dark)').matches);
-
-  if (!enteredWorkspace) {
-    return (
-      <WelcomeView
-        bundle={sourceBundle ?? activeBundle}
-        theme={workspace.theme}
-        onThemeChange={handleThemeChange}
-        initialSlccPhp={rules.maxSlccPhp}
-        className={welcomeTransition === 'entering' ? 'welcome-entering' : ''}
-        onSelectVertical={(nextRules) => {
-          setRules(nextRules);
-          setSlaFilter('ALL');
-          setSelectedBid(null);
-          setActiveView('overview');
-          setWelcomeTransition('leaving');
-          setEnteredWorkspace(true);
-        }}
-        onGoToUpload={() => {
-          setActiveView('upload');
-          setWelcomeTransition('leaving');
-          setEnteredWorkspace(true);
-        }}
-      />
+      <div className="app-shell">
+        <main className="workspace-canvas content-wrap">
+          <div className="empty-state">Loading PhilGEPS Q3 2026 procurement data…</div>
+        </main>
+      </div>
     );
   }
 
   const { metrics } = activeBundle;
-  const dateParts = formatDocketDateParts(metrics.as_of_datetime_pht);
 
   const handleUpdateDeal = (key: string, patch: Partial<DealWorkflowState>) => {
     commitWorkspace((prev) => {
@@ -381,8 +309,9 @@ export default function App() {
     commitWorkspace((prev) => ({ ...prev, sidebarCollapsed: !prev.sidebarCollapsed }));
   };
 
-  const handleCustomBundle = (nextBundle: TriageBundle) => {
+  const handleCustomBundle = (nextBundle: TriageBundle, nextRules: LiveRulesConfig) => {
     setSourceBundle(nextBundle);
+    setRules(nextRules);
     setSelectedBid(null);
     setSlaFilter('ALL');
     setActiveView('overview');
@@ -396,12 +325,10 @@ export default function App() {
     ) {
       return;
     }
-    {
-      setSourceBundle(demoBundle);
-      setRules(DEFAULT_RULES);
-      setSelectedBid(null);
-      setSlaFilter('ALL');
-    }
+    setSourceBundle(demoBundle);
+    setRules(DEFAULT_RULES);
+    setSelectedBid(null);
+    setSlaFilter('ALL');
   };
 
   const jumpToPipeline = (tier: SlaFilter = 'ALL') => {
@@ -433,43 +360,33 @@ export default function App() {
   const isCollapsed = Boolean(workspace.sidebarCollapsed);
 
   return (
-    <>
-      <div
-        className={`app-layout ${isCollapsed ? 'sidebar-collapsed' : ''} ${
-          welcomeTransition === 'leaving' ? 'workspace-entering' : ''
-        }`.trim()}
-      >
-        <a className="skip-link" href="#main-content">Skip to main content</a>
-        <div
-          className={`sidebar-backdrop ${mobileMenuOpen ? 'visible' : ''}`}
-          aria-hidden="true"
-          onClick={() => setMobileMenuOpen(false)}
-        />
+    <div className={`app-shell ${isCollapsed ? 'sidebar-collapsed' : ''}`}>
+      <a className="skip-link" href="#main-content">
+        Skip to main content
+      </a>
 
-        <aside className={`sidebar ${mobileMenuOpen ? 'mobile-open' : ''}`} aria-label="Workspace navigation">
-          <div className="sidebar-brand">
-            <button
-              id="brand-home-btn"
-              type="button"
-              className="sidebar-brand-btn"
-              title="All verticals (Landing screen)"
-              onClick={() => {
-                setMobileMenuOpen(false);
-                setWelcomeTransition('entering');
-                setEnteredWorkspace(false);
-              }}
-            >
+      <div
+        className={`sidebar-backdrop ${mobileMenuOpen ? 'visible' : ''}`}
+        aria-hidden="true"
+        onClick={() => setMobileMenuOpen(false)}
+      />
+
+      <aside className={`sidebar ${mobileMenuOpen ? 'mobile-open' : ''}`} aria-label="Workspace navigation">
+        <div className="sidebar-brand">
+          <button
+            id="brand-home-btn"
+            type="button"
+            className="sidebar-brand-btn"
+            title="Licit — Overview"
+            onClick={() => navigate('overview')}
+          >
             <span className="brand-glyph" aria-hidden="true">
-              <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
-                <path
-                  d="M2 3h8M2 6h6M2 9h4"
-                  stroke="currentColor"
-                  strokeWidth="1.6"
-                  strokeLinecap="round"
-                />
+              <svg width="22" height="22" viewBox="0 0 64 64" fill="none">
+                <path d="M4 12L14 22V50H42L52 60H4V12Z" fill="#584D3D" />
+                <path d="M18 4L28 14V36H50L60 46H18V4Z" fill="#EB5E28" />
               </svg>
             </span>
-            <span className="brand-name">PhilGEPS Triage</span>
+            <span className="brand-name">licit</span>
           </button>
 
           <button
@@ -498,7 +415,6 @@ export default function App() {
           </button>
         </div>
 
-        <div className="sidebar-section-label">Workspace</div>
         <nav className="nav-stack" aria-label="Primary sections">
           <button
             id="tab-overview"
@@ -508,7 +424,7 @@ export default function App() {
             onClick={() => navigate('overview')}
           >
             <span className="nav-row-icon">
-              <BarChart3 size={16} strokeWidth={1.5} />
+              <BarChart3 size={16} strokeWidth={1.6} />
             </span>
             <span className="nav-row-label">Overview</span>
           </button>
@@ -521,10 +437,10 @@ export default function App() {
             onClick={() => navigate('pipeline')}
           >
             <span className="nav-row-icon">
-              <ListFilter size={16} strokeWidth={1.5} />
+              <ListFilter size={16} strokeWidth={1.6} />
             </span>
             <span className="nav-row-label">Bid queue</span>
-            <span className="nav-row-count">{metrics.qualified_tenders}</span>
+            <span className="nav-row-count tabular-nums">{metrics.qualified_tenders}</span>
           </button>
 
           <button
@@ -535,37 +451,45 @@ export default function App() {
             onClick={() => navigate('exceptions')}
           >
             <span className="nav-row-icon">
-              <AlertTriangle size={16} strokeWidth={1.5} />
+              <AlertTriangle size={16} strokeWidth={1.6} />
             </span>
             <span className="nav-row-label">Filtered out</span>
-          </button>
-
-          <button
-            id="tab-upload"
-            type="button"
-            title="Upload CSV"
-            className={`nav-row ${activeView === 'upload' ? 'active' : ''}`}
-            onClick={() => navigate('upload')}
-          >
-            <span className="nav-row-icon">
-              <Upload size={16} strokeWidth={1.5} />
+            <span className="nav-row-count tabular-nums">
+              {metrics.quarantined_rows.toLocaleString('en-PH')}
             </span>
-            <span className="nav-row-label">Upload CSV</span>
           </button>
         </nav>
 
         <div className="sidebar-foot">
+          {/* Bottom-left Acid-Lime CTA Card */}
+          <div className="sidebar-cta-card">
+            <div className="sidebar-cta-title">Upload Your CSV</div>
+            <p className="sidebar-cta-copy">
+              Client-side RA 9184 tender triage &middot; PhilGEPS 1.5 &amp; mPhilGEPS
+            </p>
+            <button
+              id="open-upload-modal-btn"
+              type="button"
+              className="sidebar-cta-btn"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                setUploadModalOpen(true);
+              }}
+            >
+              <Upload size={14} strokeWidth={1.8} />
+              <span>Upload CSV</span>
+            </button>
+          </div>
+
           <button
-            id="theme-toggle-btn"
+            id="open-upload-modal-collapsed-btn"
             type="button"
-            className="sidebar-menu-trigger"
-            title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-            onClick={() => handleThemeChange(isDark ? 'light' : 'dark')}
+            className="sidebar-cta-icon-only"
+            title="Upload Your CSV"
+            aria-label="Upload Your CSV"
+            onClick={() => setUploadModalOpen(true)}
           >
-            <span className="sidebar-menu-trigger-left">
-              {isDark ? <Sun size={15} strokeWidth={1.5} /> : <Moon size={15} strokeWidth={1.5} />}
-              <span>{isDark ? 'Light mode' : 'Dark mode'}</span>
-            </span>
+            <Upload size={16} strokeWidth={1.8} />
           </button>
 
           <div className="sidebar-menu-wrap" ref={toolsMenuRef}>
@@ -597,7 +521,7 @@ export default function App() {
                 strokeWidth={1.5}
                 style={{
                   transform: toolsMenuOpen ? 'rotate(180deg)' : 'rotate(0deg)',
-                  transition: 'transform 160ms var(--ease)',
+                  transition: 'transform 160ms var(--ease-out)',
                 }}
               />
             </button>
@@ -605,7 +529,7 @@ export default function App() {
             {toolsMenuOpen ? (
               <div className="sidebar-dropdown" role="menu" aria-label="Workspace data and tools">
                 <div className="sidebar-dropdown-hint">
-                  Deal stages, notes &amp; RA 9184 checklists save in this browser. Export JSON to share or back up.
+                  Deal stages, notes &amp; RA 9184 checklists save locally. Export JSON to share or back up.
                 </div>
                 <button
                   id="export-workspace-json-btn"
@@ -639,60 +563,79 @@ export default function App() {
         </div>
       </aside>
 
-      <div className="main-column">
+      <div className="workspace-canvas">
         <header className="topbar">
-          <div className="topbar-inner">
-            <div className="topbar-left">
-              <button
-                id="mobile-menu-open-btn"
-                type="button"
-                className="btn btn-quiet mobile-menu-btn"
-                aria-label="Open navigation menu"
-                onClick={() => setMobileMenuOpen(true)}
-              >
-                <Menu size={16} strokeWidth={1.5} />
-              </button>
-              <span className="breadcrumb">{VIEW_LABELS[activeView]}</span>
-              <span className="topbar-meta">
-                {activeBundle.is_custom_upload ? 'Uploaded CSV' : 'Q3 2026 sample'}
-              </span>
+          <div className="topbar-left">
+            <button
+              id="mobile-menu-open-btn"
+              type="button"
+              className="btn btn-quiet mobile-menu-btn"
+              aria-label="Open navigation menu"
+              onClick={() => setMobileMenuOpen(true)}
+            >
+              <Menu size={16} strokeWidth={1.5} />
+            </button>
+            <div>
+              <div className="topbar-title-row">
+                <h1 className="topbar-title">{VIEW_LABELS[activeView]}</h1>
+                <span className="topbar-dataset-pill">
+                  {activeBundle.is_custom_upload ? 'Uploaded CSV' : 'Q3 2026 sample'}
+                </span>
+              </div>
+              <p className="topbar-subtitle">
+                Client-side RA 9184 tender triage &middot; PhilGEPS 1.5 &amp; mPhilGEPS
+              </p>
             </div>
+          </div>
 
-            <div className="topbar-right">
-              {activeBundle.is_custom_upload ? (
-                <button
-                  id="download-custom-qualified-csv"
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() =>
-                    triggerCsvDownload(activeBundle.qualified_bids, 'qualified_bids.csv')
-                  }
+          <div className="topbar-right">
+            {activeBundle.open_tenders?.length ? (
+              <div className="sector-pill-wrap">
+                <select
+                  id="overview-vertical-select"
+                  className="sector-select-pill"
+                  aria-label="Supplier sector"
+                  value={rules.presetId}
+                  onChange={(e) => handleChangeVertical(e.target.value)}
                 >
-                  <FileSpreadsheet size={16} strokeWidth={1.5} />
-                  Export CSV
-                </button>
-              ) : (
-                <a
-                  id="download-excel-workbook"
-                  href="/downloads/b2b_bid_pipeline.xlsx"
-                  download="b2b_bid_pipeline.xlsx"
-                  className="btn btn-secondary"
-                >
-                  <FileSpreadsheet size={16} strokeWidth={1.5} />
-                  Excel workbook
-                </a>
-              )}
-            </div>
+                  {VERTICAL_PRESETS.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : null}
+
+            {activeBundle.is_custom_upload ? (
+              <button
+                id="download-custom-qualified-csv"
+                type="button"
+                className="btn btn-secondary"
+                onClick={() =>
+                  triggerCsvDownload(activeBundle.qualified_bids, 'qualified_bids.csv')
+                }
+              >
+                <FileSpreadsheet size={15} strokeWidth={1.6} />
+                <span>Export CSV</span>
+              </button>
+            ) : (
+              <a
+                id="download-excel-workbook"
+                href="/downloads/b2b_bid_pipeline.xlsx"
+                download="b2b_bid_pipeline.xlsx"
+                className="btn btn-secondary"
+              >
+                <FileSpreadsheet size={15} strokeWidth={1.6} />
+                <span>Excel workbook</span>
+              </a>
+            )}
           </div>
         </header>
 
         <main id="main-content" tabIndex={-1} className="content-wrap">
           {storageWarning ? (
-            <div
-              id="storage-warning-banner"
-              className="storage-warning-banner"
-              role="status"
-            >
+            <div id="storage-warning-banner" className="storage-warning-banner" role="status">
               <span>
                 Browser storage is full or unavailable — changes stay active in this tab only. Export
                 a Workspace JSON backup before closing.
@@ -707,8 +650,19 @@ export default function App() {
               </button>
             </div>
           ) : null}
+
           {backupError ? (
-            <div className="error-box" role="alert" style={{ marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+            <div
+              className="error-box"
+              role="alert"
+              style={{
+                marginBottom: 16,
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: 12,
+              }}
+            >
               <span>{backupError}</span>
               <button
                 type="button"
@@ -720,71 +674,24 @@ export default function App() {
               </button>
             </div>
           ) : null}
+
           <div key={activeView} className="view-transition">
             {activeView === 'overview' ? (
-              <>
-                <div className="page-header">
-                  <div>
-                    <h1 className="page-title">
-                      {dateParts.monthDay}{' '}
-                      {dateParts.year ? <span className="page-title-muted">{dateParts.year}</span> : null}
-                    </h1>
-                    <p className="page-subtitle">
-                      {metrics.supplier_vertical} &middot;{' '}
-                      {activeBundle.is_custom_upload ? 'Your CSV upload' : 'Q3 2026 sample dataset'} &middot;{' '}
-                      {Array.from(
-                        new Set([
-                          ...(activeBundle.open_tenders?.map((t) => t.s) ?? []),
-                          ...Object.keys(metrics.source_system_breakdown),
-                        ])
-                      )
-                        .sort()
-                        .join(' & ') || 'PhilGEPS 1.5 & mPhilGEPS'}
-                    </p>
-                  </div>
-                  <div className="page-header-actions">
-                    {activeBundle.open_tenders?.length ? (
-                      <label className="overview-vertical-picker">
-                        <span className="overview-vertical-label">Vertical</span>
-                        <select
-                          id="overview-vertical-select"
-                          className="select"
-                          aria-label="Supplier vertical"
-                          value={rules.presetId}
-                          onChange={(e) => handleChangeVertical(e.target.value)}
-                        >
-                          {VERTICAL_PRESETS.map((p) => (
-                            <option key={p.id} value={p.id}>
-                              {p.label}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                    ) : null}
-                    <div className="source-meta">Cutoff {metrics.as_of_datetime_pht}</div>
-                  </div>
-                </div>
-                <OverviewView
-                  metrics={metrics}
-                  qualifiedBids={activeBundle.qualified_bids}
-                  onSelectBid={setSelectedBid}
-                  onJumpToPipeline={jumpToPipeline}
-                />
-              </>
+              <OverviewView
+                metrics={metrics}
+                qualifiedBids={activeBundle.qualified_bids}
+                onSelectBid={setSelectedBid}
+                onJumpToPipeline={jumpToPipeline}
+              />
             ) : activeView === 'pipeline' ? (
               <>
-                <div className="page-header" style={{ marginBottom: 16 }}>
-                  <div>
-                    <h1 className="page-title" style={{ fontSize: 26 }}>
-                      Bid queue
-                    </h1>
-                    <p className="page-subtitle">
-                      {metrics.supplier_vertical} &middot; {metrics.qualified_tenders} open tenders (
-                      {formatWholePhp(metrics.qualified_pipeline_abc_php)}) &middot;{' '}
-                      {activeBundle.is_custom_upload ? 'Your CSV upload' : 'Q3 2026 sample'}
-                    </p>
-                  </div>
-                  <div className="source-meta">Cutoff {metrics.as_of_datetime_pht}</div>
+                <div className="view-subbar">
+                  <span>
+                    {metrics.supplier_vertical} &middot;{' '}
+                    <strong className="tabular-nums">{metrics.qualified_tenders}</strong> open tenders (
+                    <span className="tabular-nums">{formatWholePhp(metrics.qualified_pipeline_abc_php)}</span>)
+                  </span>
+                  <span className="mono tabular-nums">Cutoff {metrics.as_of_datetime_pht}</span>
                 </div>
                 <PipelineView
                   bids={activeBundle.qualified_bids}
@@ -806,19 +713,20 @@ export default function App() {
                   onBulkUpdateDeals={handleBulkUpdateDeals}
                 />
               </>
-            ) : activeView === 'exceptions' ? (
+            ) : (
               <>
-                <div className="page-header" style={{ marginBottom: 16 }}>
-                  <div>
-                    <h1 className="page-title" style={{ fontSize: 26 }}>
-                      Filtered &amp; disqualified rows
-                    </h1>
-                    <p className="page-subtitle">
-                      {metrics.quarantined_rows.toLocaleString('en-PH')} closed, award-only, or malformed
-                      lines dropped from {metrics.raw_rows_ingested.toLocaleString('en-PH')} raw rows
-                    </p>
-                  </div>
-                  <div className="source-meta">Cutoff {metrics.as_of_datetime_pht}</div>
+                <div className="view-subbar">
+                  <span>
+                    <strong className="tabular-nums">
+                      {metrics.quarantined_rows.toLocaleString('en-PH')}
+                    </strong>{' '}
+                    closed, award-only, or malformed lines dropped from{' '}
+                    <span className="tabular-nums">
+                      {metrics.raw_rows_ingested.toLocaleString('en-PH')}
+                    </span>{' '}
+                    raw rows
+                  </span>
+                  <span className="mono tabular-nums">Cutoff {metrics.as_of_datetime_pht}</span>
                 </div>
                 <ExceptionsView
                   metrics={metrics}
@@ -828,28 +736,21 @@ export default function App() {
                   isCustomUpload={activeBundle.is_custom_upload}
                 />
               </>
-            ) : (
-              <>
-                <div className="page-header" style={{ marginBottom: 16 }}>
-                  <div>
-                    <h1 className="page-title" style={{ fontSize: 26 }}>
-                      Upload PhilGEPS CSV
-                    </h1>
-                    <p className="page-subtitle">
-                      Run matching rules and closing-date ranking directly on your own exports
-                    </p>
-                  </div>
-                </div>
-                <UploadView
-                  isCustomUpload={activeBundle.is_custom_upload}
-                  onBundleProduced={handleCustomBundle}
-                  onResetDemo={handleResetDemo}
-                />
-              </>
             )}
           </div>
         </main>
       </div>
+
+      {uploadModalOpen ? (
+        <UploadModal
+          open={uploadModalOpen}
+          isCustomUpload={activeBundle.is_custom_upload}
+          currentRules={rules}
+          onClose={() => setUploadModalOpen(false)}
+          onBundleProduced={handleCustomBundle}
+          onResetDemo={handleResetDemo}
+        />
+      ) : null}
 
       <BidDrawer
         bid={selectedBid}
@@ -860,17 +761,5 @@ export default function App() {
         onClose={() => setSelectedBid(null)}
       />
     </div>
-    {welcomeTransition === 'leaving' ? (
-      <WelcomeView
-        bundle={sourceBundle ?? activeBundle}
-        theme={workspace.theme}
-        onThemeChange={handleThemeChange}
-        initialSlccPhp={rules.maxSlccPhp}
-        className="welcome-leaving"
-        onSelectVertical={() => {}}
-        onGoToUpload={() => {}}
-      />
-    ) : null}
-    </>
   );
 }
