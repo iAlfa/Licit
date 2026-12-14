@@ -10,3 +10,11 @@ htmlcov/
 Thumbs.db
 web/node_modules/
 web/dist/
+node_modules/
+dist/
+.env*
+.vscode/
+.agy/
+.cursor/
+.claude/
+handoff-*.md
