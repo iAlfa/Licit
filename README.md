@@ -1,33 +1,69 @@
-# PhilGEPS B2B Bid Triage & Pipeline Tracker
+<div align="center">
 
-> **Turns raw, noisy Philippine government procurement exports (PhilGEPS 1.5 & mPhilGEPS) into an SLA-prioritized, audit-ready B2B sales pipeline—with zero silent data drops and 100% deterministic qualification rules.**
+<a href="https://numbers-kohl-beta.vercel.app/">
+  <img src="docs/assets/licit-hero.svg" alt="Licit — Deterministic RA 9184 tender triage for PhilGEPS 1.5 & mPhilGEPS" width="100%" />
+</a>
 
-**[Live Interactive App -> numbers-kohl-beta.vercel.app](https://numbers-kohl-beta.vercel.app/)**
+<br />
+
+<h3>Deterministic RA 9184 tender triage built for Philippine government suppliers,<br />with zero silent drops and instant in-browser CSV processing.</h3>
+
+<p>
+  <strong>Licit</strong> is a free, open-source procurement triage desk for <strong>PhilGEPS 1.5</strong> and <strong>mPhilGEPS</strong> Open Data exports. It normalizes drifting portal schemas to Asia/Manila (PHT), rolls up multi-line notices without inflating Approved Budget (ABC), quarantines expired or invalid rows into an audit log, and scores every open opportunity on a transparent 100-point rubric—100% client-side in the browser or via the reproducible Python batch engine.
+</p>
+
+<br />
+
+<a href="https://numbers-kohl-beta.vercel.app/">
+  <img src="docs/assets/cta-launch.svg" alt="Launch Licit Workspace" width="310" />
+</a>
+
+<br /><br />
+
+<a href="https://numbers-kohl-beta.vercel.app/"><img src="https://img.shields.io/badge/live_app-numbers--kohl--beta.vercel.app-EB5E28?style=flat-square&labelColor=1E1B18" alt="Live App" /></a>
+<a href="#setup--test-instructions"><img src="https://img.shields.io/badge/tests-59_passing-584D3D?style=flat-square&labelColor=1E1B18" alt="Tests" /></a>
+<a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-EB5E28?style=flat-square&labelColor=1E1B18" alt="License: MIT" /></a>
+
+<br />
+
+<p>
+  <a href="https://numbers-kohl-beta.vercel.app/"><strong>Launch Workspace</strong></a> ·
+  <a href="#get-started">Get started</a> ·
+  <a href="#what-you-get">What you get</a> ·
+  <a href="#verified-output-metrics">Verified metrics</a> ·
+  <a href="#data-contract--exception-handling">Data contract</a> ·
+  <a href="#setup--test-instructions">Documentation</a>
+</p>
+
+<br />
+
+<a href="https://numbers-kohl-beta.vercel.app/">
+  <img src="docs/screenshots/licit-overview.png" alt="Licit Workspace Overview" width="100%" />
+</a>
+
+<p>
+  <sub><strong>The workspace at a glance:</strong> triage funnel, Asia/Manila deadline urgency, agency ABC concentration, and closing-soon tenders—all switchable across supplier verticals or your own CSV exports. <a href="https://numbers-kohl-beta.vercel.app/">Try it live</a></sub>
+</p>
+
+</div>
 
 ---
 
-## Executive Summary
+## What you get
 
-### 1. Business Problem
-B2B suppliers selling to Philippine government agencies lose winnable deals every week to two operational bottlenecks:
-- **Short statutory bid windows:** Alternative modes like Small Value Procurement and Shopping can close in **1–7 business days** (Asia/Manila). By the time a sales rep manually filters a multi-megabyte PhilGEPS spreadsheet, high-value bids have already closed.
-- **Noisy, multi-system source exports:** Official PhilGEPS Open Data spans two parallel portals (**PhilGEPS 1.5** and **mPhilGEPS**) with drifting column names, mixed date formats, duplicate header names, repeated line-item rows that **double-count Approved Budget (ABC)** if summed naively, and thousands of award-only rows with `Bid Reference No. = 0` and `Closing Date = NULL`.
-
-### 2. System Solution
-A config-driven, deterministic Python pipeline (`config/supplier_profile.yaml` → `src/` → `outputs/`) paired with an interactive React + TypeScript triage desk (`web/`):
-- **Zero-code vertical targeting:** Change target categories, keywords, ABC budget bounds, regions, and bid-prep lead-time buffers in [`config/supplier_profile.yaml`](config/supplier_profile.yaml) or live inside the web workspace across four supplier verticals.
 - **Dual-schema auto-detection:** Ingests both official **PhilGEPS 1.5** (47 columns) and **mPhilGEPS** (45 columns) CSV exports, normalizing all dates to **Asia/Manila (PHT)** and all budgets to **PHP**.
-- **Deterministic SLA & Lead Scoring:** Calculates remaining Philippine business days (excluding weekends and Philippine regular holidays), assigns urgency tiers (`CRITICAL ≤ 3d`, `HIGH 4–7d`, `STANDARD > 7d`, `EXPIRED`), and ranks every qualified opportunity on a transparent 100-point rubric—no LLM guesswork on dates, budgets, or pass/fail rules.
-- **B2B Sales Workflow & Readiness:** Tracks deal stages (`New`, `Evaluating`, `Pursuing`, `Submitted`, `No-Bid`), **RA 9184 / RA 12009** compliance checklists, **50% SLCC** eligibility ceilings, `.ics` calendar deadline reminders, and one-click CRM CSV/Brief exports locally in the browser.
-- **Executive-ready deliverables:** Generates a 3-tab formatted Excel tracker ([`outputs/b2b_bid_pipeline.xlsx`](outputs/b2b_bid_pipeline.xlsx)), CRM-ready CSV ([`outputs/qualified_bids.csv`](outputs/qualified_bids.csv)), full exception audit log ([`outputs/exceptions_log.csv`](outputs/exceptions_log.csv)), and a standalone 1-page HTML dashboard ([`outputs/dashboard.html`](outputs/dashboard.html)).
+- **Zero silent drops (hard reconciliation guard):** Every ingested row is accounted for across `valid_line_item_rows + quarantined_rows + future_published_excluded_rows == raw_rows_ingested`. Pipeline execution fails loudly if reconciliation breaks.
+- **Tender-grain rollup (no ABC inflation):** Multi-line-item notices are rolled up by `(Source System, Bid Reference No.)` so each tender's ABC is counted once while preserving `line_item_count`.
+- **Deterministic SLA & 100-point lead scoring:** Calculates remaining Philippine business days (excluding weekends and PH regular holidays), assigns urgency tiers (`CRITICAL ≤ 3d`, `HIGH 4–7d`, `STANDARD > 7d`), and ranks every qualified opportunity transparently—no LLM guesswork on dates, budgets, or pass/fail rules.
+- **RA 9184 / SLCC readiness & CRM handoff:** Tracks deal stages (`New`, `Evaluating`, `Pursuing`, `Submitted`, `No-Bid`), **RA 9184 / RA 12009** compliance checklists, **50% SLCC** eligibility ceilings, `.ics` calendar deadline reminders, and formula-safe Excel/CSV exports locally in the browser.
+- **100% client-side privacy & security hardening:** Drag and drop official CSV exports (up to `50 MB`/file, `100 MB` combined) with zero files leaving your machine. Protected by OWASP CSV/Excel formula neutralization, prototype-pollution-safe JSON workspace restore, CRLF-safe `.ics` escaping, and strict `Content-Security-Policy` headers in [`web/vercel.json`](web/vercel.json).
 
-### 3. Governance, QA & Security Controls
-- **Zero Silent Drops (Hard Reconciliation Guard):** Every ingested row is accounted for across `valid_line_item_rows + quarantined_rows + future_published_excluded_rows == raw_rows_ingested`. Pipeline execution fails loudly if reconciliation breaks.
-- **Tender-Grain Rollup (No ABC Inflation):** Multi-line-item notices are rolled up by `(Source System, Bid Reference No.)` so each tender's ABC is counted once while preserving `line_item_count`.
-- **Automated Test Suite (49 Tests):** **44 Python `pytest` tests** verify schema detection, duplicate headers, PHP/date parsing, UTC-to-Manila boundaries, duplicate/conflict quarantine, SLA math, and spreadsheet sanitization using isolated synthetic fixtures in [`tests/fixtures/`](tests/fixtures/), alongside **5 web security unit tests** in [`web/tests/security.test.ts`](web/tests/security.test.ts).
-- **Security Hardening:** OWASP CSV/Excel formula injection sanitization across browser and Python exports, prototype-pollution and schema-clamped JSON workspace restore (`5 MB` cap), CRLF-safe RFC-5545 `.ics` escaping, bounded browser CSV uploads, no production source maps, and strict `Content-Security-Policy` (`script-src 'self'`) + HTTP security headers in [`web/vercel.json`](web/vercel.json).
+> *Independent open-source tool — not affiliated with PS-PhilGEPS or DBM.*
 
-### 4. Verified Output Metrics (Official 2026 Q3 PhilGEPS Exports)
+---
+
+## Verified output metrics
+
 *Evaluated on unmodified slices of official 2026 Q3 PhilGEPS 1.5 (7,500 rows) + mPhilGEPS (5,500 rows) Open Data CSVs using `--as-of-date 2026-07-15 --historical-replay` for the **IT Hardware, Software & Enterprise ICT Solutions** supplier profile ([`outputs/summary_metrics.json`](outputs/summary_metrics.json)).*
 
 | Operational Metric | Verified Result | Business Significance |
@@ -42,53 +78,25 @@ A config-driven, deterministic Python pipeline (`config/supplier_profile.yaml` �
 
 ---
 
-## Visual Output Previews
+## Data contract & exception handling
 
-### Interactive Web Workspace — Executive Overview (Warm Stone Light)
-*Live at [numbers-kohl-beta.vercel.app](https://numbers-kohl-beta.vercel.app/) — switch supplier verticals inline, inspect agency pipeline concentration, verify row reconciliation, or drop local CSV exports.*
+### Why bad records are quarantined (never silently dropped)
+Every row that fails validation is written verbatim to [`outputs/exceptions_log.csv`](outputs/exceptions_log.csv) with its source file, CSV row number, raw values, and an explicit failure code:
 
-![PhilGEPS Web App Overview Light](docs/screenshots/webapp.png)
-
-### Qualified Bid Queue & Deal Workflow (Graphite & Slate-Blue Dark Mode)
-*Collapsible sidebar navigation, SLA tier tabs, region/portal/budget filters, and slide-over RA 9184 compliance checklist & handoff drawer.*
-
-![PhilGEPS Web App Pipeline Dark](docs/screenshots/webapp_dark.png)
-
-### Sales-Ready Excel Pipeline Tracker (`outputs/b2b_bid_pipeline.xlsx`)
-*3 formatted tabs: **Summary Metrics**, **Qualified Bids** (sorted by SLA Urgency → Lead Score, frozen headers, AutoFilter, ₱ formatting), and **Exceptions Log**.*
-
-![Excel Pipeline Tracker](docs/screenshots/pipeline_tracker.png)
-
-### Static 1-Page Executive Dashboard (`outputs/dashboard.html`)
-*Open [`outputs/dashboard.html`](outputs/dashboard.html) directly in any browser—no Python installation required.*
-
-![Executive HTML Dashboard](docs/screenshots/dashboard.png)
-
----
-
-## Data Contract & Exception-Handling Rules
-
-### Why Bad Records Are Quarantined (Never Silently Dropped)
-In B2B procurement operations, silently dropping dirty rows breaks executive trust and hides upstream portal defects. Every row that fails validation is written verbatim to [`outputs/exceptions_log.csv`](outputs/exceptions_log.csv) with its source file, CSV row number, raw values, and an explicit failure code:
-
-| Exception Code | Verified Count (Sample Run) | Trigger Rule | Why We Quarantine It |
+| Exception Code | Verified Count | Trigger Rule | Why We Quarantine It |
 | :--- | :---: | :--- | :--- |
 | `EXPIRED_PAST_CLOSING` | **5,204** | `closing_at < as_of_dt` (Asia/Manila) | Stops sales reps from wasting bid-prep hours on already-closed deadlines. |
 | `INVALID_REFERENCE_ID` | **3,225** | Blank, `NULL`, or `0` | PhilGEPS 1.5 emits `Bid Reference No. = 0` on Alternative Mode (AMP) award-only rows with no active public bid window. |
 | `CANCELLED_OR_FAILED_NOTICE` | **682** | `Status` in `{Cancelled, Failed}` | Prevents dead or failed procurements from inflating pipeline forecasts. |
 | `DUPLICATE_RECORD` | **27** | Repeated `(System, Ref ID, Line Key)` or duplicate tender-only row | Eliminates duplicate export lines that distort lead counts and rep assignments. |
 | `CLOSING_BEFORE_PUBLISHED` | **1** | `closing_at < published_at` | Flags chronologically impossible source agency data-entry errors for review. |
-| `MISSING_OR_INVALID_CLOSING_DATE` | **0** *(tested in QA)* | Blank, `'NULL'`, or unparseable date | Prevents unscheduled tenders from silently corrupting SLA urgency tiers. |
-| `INVALID_ABC_AMOUNT` | **0** *(tested in QA)* | Missing, non-numeric, or `<= 0` | Keeps pipeline ₱ totals mathematically auditable. |
-| `CONFLICTING_TENDER_METADATA` | **0** *(tested in QA)* | Same `Bid Reference No.` with conflicting ABC or Closing Date | Prevents silent overwrites when two rows disagree on deal value or deadline. |
-| `ALREADY_CLOSED_STATUS` | **0** *(live mode only)* | `Status` in `{Closed, Awarded, CONCLUDED}` when `--historical-replay` is off | Blocks already-awarded notices from re-entering live daily sales triage. |
+| `MISSING_OR_INVALID_CLOSING_DATE` | **0** *(tested)* | Blank, `'NULL'`, or unparseable date | Prevents unscheduled tenders from silently corrupting SLA urgency tiers. |
+| `INVALID_ABC_AMOUNT` | **0** *(tested)* | Missing, non-numeric, or `<= 0` | Keeps pipeline ₱ totals mathematically auditable. |
+| `CONFLICTING_TENDER_METADATA` | **0** *(tested)* | Same `Bid Reference No.` with conflicting ABC or Closing Date | Prevents silent overwrites when two rows disagree on deal value or deadline. |
+| `ALREADY_CLOSED_STATUS` | **0** *(live mode)* | `Status` in `{Closed, Awarded, CONCLUDED}` when `--historical-replay` is off | Blocks already-awarded notices from re-entering live daily sales triage. |
 
-### Source Constraints & Honest Architecture Decisions
-- **Why Local CSV Drop-In (No Live Scraper):** Live inspection of `open.philgeps.gov.ph/analytics/` (`api.philgeps.gov.ph`) confirmed public endpoints return aggregated counts only (raw exports require `ps-login`), while `notices.philgeps.gov.ph` exposes active notices only via ASP.NET WebForms HTML tables with no bulk export and session-locked detail pages. Meanwhile, [`philgeps.gov.ph/CmsHomePages/open-data`](https://philgeps.gov.ph/CmsHomePages/open-data) publishes official, full-schema CSV exports for both PhilGEPS 1.5 and mPhilGEPS. See [`data/README.md`](data/README.md) for full provenance and observed schema drift.
-- **Date-Only Closing Assumption:** PhilGEPS 1.5 CSVs omit closing clock times (e.g., `20/08/2026`). The pipeline assigns `17:00:00 Asia/Manila` (standard PH government office cutoff) and explicitly tags those rows `(EOD assumed)` in the pipeline tracker. mPhilGEPS timestamps (e.g., `21-Jul-2026 02:00 PM`) are preserved to the minute.
-- **Line-Item Rollup vs. Duplicates:** Official exports emit one row per line item and repeat the tender-level ABC on every row. Valid distinct line items sharing `(Source System, Bid Reference No.)` are rolled up into 1 tender row (`line_item_count` preserved, ABC counted once); exact duplicate rows and conflicting metadata rows are quarantined.
+### Transparent lead-scoring rubric (0–100 points)
 
-### Transparent Lead-Scoring Rubric (0–100 Points)
 | Dimension | Max Pts | Deterministic Rule (`config/supplier_profile.yaml`) |
 | :--- | :---: | :--- |
 | **Budget Fit (ABC)** | 35 | Sweet spot `₱500K–₱10M` = `35 pts`; eligible `₱100K–₱50M` = `20 pts` |
@@ -98,9 +106,46 @@ In B2B procurement operations, silently dropping dirty rows breaks executive tru
 
 ---
 
-## Setup & Test Instructions
+## Get started
 
-### Repository Structure
+### Option 1 — Use the live web workspace (no install)
+Open **[numbers-kohl-beta.vercel.app](https://numbers-kohl-beta.vercel.app/)** to explore the verified 13,000-row dataset or click **Upload CSV** to drop your own PhilGEPS 1.5 / mPhilGEPS exports locally in the browser.
+
+### Option 2 — Run locally (Web App)
+```bash
+cd web
+npm install
+npm run dev
+```
+
+### Option 3 — Run the Python batch engine & QA suite
+```bash
+# 1. Create virtual environment and install dependencies
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+
+# 2. Run pipeline on the official 2026 Q3 PhilGEPS slices (historical replay as of 2026-07-15 PHT)
+python -m src.run_pipeline \
+  --input data/raw \
+  --config config/supplier_profile.yaml \
+  --output-dir outputs \
+  --as-of-date 2026-07-15 \
+  --historical-replay
+
+# 3. Export verified bundle & downloadable Excel/CSV assets to web/public/
+python -m src.export_web_bundle
+
+# 4. Run Python & Web QA suites (44 Python tests + 15 web unit tests)
+pytest -v
+node --experimental-strip-types --test web/tests/security.test.ts web/tests/formatDisplay.test.ts
+```
+
+---
+
+## Setup & test instructions
+
+### Repository structure
 ```text
 ├── config/supplier_profile.yaml   # B2B supplier qualification, SLA & scoring rules
 ├── data/
@@ -119,52 +164,10 @@ In B2B procurement operations, silently dropping dirty rows breaks executive tru
 │   ├── qualified_bids.csv         # CRM-ready flat qualified leads export
 │   ├── exceptions_log.csv         # Complete quarantined dirty-record audit trail
 │   └── summary_metrics.json       # Verified machine-readable run summary
-├── tests/
-│   ├── fixtures/                  # Strictly isolated synthetic QA CSVs (never mixed with real data)
-│   ├── test_ingest.py             # Schema detection, duplicate headers, date/currency edge cases
-│   ├── test_validate.py           # Invalid IDs, duplicates, rollup, conflicts, status governance
-│   ├── test_triage.py             # Business days, PH holidays, UTC/Manila boundaries, scoring
-│   ├── test_end_to_end.py        # Full pipeline & reconciliation verification
-│   └── test_security.py           # OWASP CSV and Excel formula injection neutralization tests
-├── web/                           # Interactive React + TypeScript Vercel web app (live CSV drop-in)
-│   ├── tests/security.test.ts     # Web CSV sanitization, ICS escaping & JSON restore validation tests
-│   └── vercel.json                # Vite build, strict CSP security headers & SPA routing config
+├── tests/                         # 44 Python pytest tests on isolated synthetic fixtures
+└── web/                           # Interactive React + TypeScript Licit workspace (Vercel)
 ```
 
-### Quickstart (Python Batch Engine & QA)
-```bash
-# 1. Create virtual environment and install minimal dependencies
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-
-# 2. Run pipeline on the official 2026 Q3 PhilGEPS slices (historical replay as of 2026-07-15 PHT)
-python -m src.run_pipeline \
-  --input data/raw \
-  --config config/supplier_profile.yaml \
-  --output-dir outputs \
-  --as-of-date 2026-07-15 \
-  --historical-replay
-
-# 3. Export verified bundle & downloadable Excel/CSV assets to web/public/
-python -m src.export_web_bundle
-
-# 4. For live daily exports dropped into data/raw/ (evaluates against current Asia/Manila clock)
-python -m src.run_pipeline --input data/raw --config config/supplier_profile.yaml --output-dir outputs
-
-# 5. Run the Python & Web QA suites (44 Python tests + 5 web security tests)
-pytest -v
-node --experimental-strip-types --test web/tests/security.test.ts
-```
-
-### Interactive Web App & Vercel Deployment
-Live deployment: **[https://numbers-kohl-beta.vercel.app/](https://numbers-kohl-beta.vercel.app/)**
-
-The repository includes a self-contained **React + TypeScript** web app in [`web/`](web/) paired with [`web/vercel.json`](web/vercel.json):
-- **Instant Verified View:** Loads the verified Python run (`13,000` rows, `60` qualified bids, `₱327.17M` pipeline, `9,139` quarantined exceptions) immediately with vertical switching, interactive SLA/region/ABC filters, a slide-over Bid Detail Drawer with RA 9184 compliance tracking, Exceptions Log explorer, and 1-click Excel/CSV/ICS exports.
-- **100% In-Browser CSV Drop-In Engine:** Visitors can drag and drop official PhilGEPS 1.5 or mPhilGEPS CSV exports (up to `50 MB`/file, `100 MB` combined) and re-run deterministic triage live in the browser across 4 vertical presets—with zero files leaving their machine.
-
-```bash
-# Run web app locally
-cd web && npm install && npm run dev
-```
+### Batch deliverables
+- **Sales-Ready Excel Pipeline Tracker** ([`outputs/b2b_bid_pipeline.xlsx`](outputs/b2b_bid_pipeline.xlsx)) — 3 formatted tabs: Summary Metrics, Qualified Bids (sorted by SLA Urgency → Lead Score), and Exceptions Log.
+- **Static 1-Page Executive Dashboard** ([`outputs/dashboard.html`](outputs/dashboard.html)) — opens directly in any browser without Python.
