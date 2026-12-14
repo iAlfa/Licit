@@ -267,21 +267,21 @@ test('ssrfGuard blocks private IPs, DNS rebinding, unallowed hosts, custom ports
 test('validateOriginOrSecret, SlidingWindowRateLimiter, and signWebhookPayload enforce relay security', () => {
   assert.equal(
     validateOriginOrSecret({
-      origin: 'https://numbers-kohl-beta.vercel.app',
-      host: 'numbers-kohl-beta.vercel.app',
+      origin: 'https://licit-triage.vercel.app',
+      host: 'licit-triage.vercel.app',
     }).ok,
     true
   );
   assert.equal(
     validateOriginOrSecret({
       origin: 'https://evil-site.example',
-      host: 'numbers-kohl-beta.vercel.app',
+      host: 'licit-triage.vercel.app',
     }).ok,
     false
   );
   assert.equal(
     validateOriginOrSecret({
-      host: 'numbers-kohl-beta.vercel.app',
+      host: 'licit-triage.vercel.app',
     }).ok,
     false
   );
@@ -289,7 +289,7 @@ test('validateOriginOrSecret, SlidingWindowRateLimiter, and signWebhookPayload e
     validateOriginOrSecret(
       {
         authorization: 'Bearer top-secret-relay-token',
-        host: 'numbers-kohl-beta.vercel.app',
+        host: 'licit-triage.vercel.app',
       },
       'top-secret-relay-token'
     ).ok,
@@ -299,7 +299,7 @@ test('validateOriginOrSecret, SlidingWindowRateLimiter, and signWebhookPayload e
     validateOriginOrSecret(
       {
         authorization: 'Bearer wrong-token',
-        host: 'numbers-kohl-beta.vercel.app',
+        host: 'licit-triage.vercel.app',
       },
       'top-secret-relay-token'
     ).ok,

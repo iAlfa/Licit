@@ -1,6 +1,6 @@
 <div align="center">
 
-<a href="https://numbers-kohl-beta.vercel.app/">
+<a href="https://licit-triage.vercel.app/">
   <img src="docs/assets/licit-hero.svg" alt="Licit — Deterministic RA 9184 tender triage for PhilGEPS 1.5 & mPhilGEPS" width="100%" />
 </a>
 
@@ -14,20 +14,20 @@
 
 <br />
 
-<a href="https://numbers-kohl-beta.vercel.app/">
+<a href="https://licit-triage.vercel.app/">
   <img src="docs/assets/cta-launch.svg" alt="Launch Licit Workspace" width="310" />
 </a>
 
 <br /><br />
 
-<a href="https://numbers-kohl-beta.vercel.app/"><img src="https://img.shields.io/badge/live_app-numbers--kohl--beta.vercel.app-EB5E28?style=flat-square&labelColor=1E1B18" alt="Live App" /></a>
+<a href="https://licit-triage.vercel.app/"><img src="https://img.shields.io/badge/live_app-licit--triage.vercel.app-EB5E28?style=flat-square&labelColor=1E1B18" alt="Live App" /></a>
 <a href="#setup--test-instructions"><img src="https://img.shields.io/badge/tests-59_passing-584D3D?style=flat-square&labelColor=1E1B18" alt="Tests" /></a>
 <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-EB5E28?style=flat-square&labelColor=1E1B18" alt="License: MIT" /></a>
 
 <br />
 
 <p>
-  <a href="https://numbers-kohl-beta.vercel.app/"><strong>Launch Workspace</strong></a> ·
+  <a href="https://licit-triage.vercel.app/"><strong>Launch Workspace</strong></a> ·
   <a href="#get-started">Get started</a> ·
   <a href="#what-you-get">What you get</a> ·
   <a href="#verified-output-metrics">Verified metrics</a> ·
@@ -37,12 +37,12 @@
 
 <br />
 
-<a href="https://numbers-kohl-beta.vercel.app/">
+<a href="https://licit-triage.vercel.app/">
   <img src="docs/screenshots/licit-overview.png" alt="Licit Workspace Overview" width="100%" />
 </a>
 
 <p>
-  <sub><strong>The workspace at a glance:</strong> triage funnel, Asia/Manila deadline urgency, agency ABC concentration, and closing-soon tenders—all switchable across supplier verticals or your own CSV exports. <a href="https://numbers-kohl-beta.vercel.app/">Try it live</a></sub>
+  <sub><strong>The workspace at a glance:</strong> triage funnel, Asia/Manila deadline urgency, agency ABC concentration, and closing-soon tenders—all switchable across supplier verticals or your own CSV exports. <a href="https://licit-triage.vercel.app/">Try it live</a></sub>
 </p>
 
 </div>
@@ -109,7 +109,7 @@ Every row that fails validation is written verbatim to [`outputs/exceptions_log.
 ## Get started
 
 ### Option 1 — Use the live web workspace (no install)
-Open **[numbers-kohl-beta.vercel.app](https://numbers-kohl-beta.vercel.app/)** to explore the verified 13,000-row dataset or click **Upload CSV** to drop your own PhilGEPS 1.5 / mPhilGEPS exports locally in the browser.
+Open **[licit-triage.vercel.app](https://licit-triage.vercel.app/)** to explore the verified 13,000-row dataset or click **Upload CSV** to drop your own PhilGEPS 1.5 / mPhilGEPS exports locally in the browser.
 
 ### Option 2 — Run locally (Web App)
 ```bash
